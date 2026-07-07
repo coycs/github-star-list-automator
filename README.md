@@ -2,6 +2,8 @@
 
 用 AI 把 GitHub 收藏项目锻造成可复核的分类计划，再通过 GitHub GraphQL User Lists API 写入新的 Star Lists。
 
+![StarForge 主视觉](docs/images/starforge-hero.png)
+
 项目主线只有一条：
 
 1. 拉取收藏项目。
@@ -11,6 +13,8 @@
 5. 加 `--yes` 后才写入 GitHub。
 
 AI 只负责生成分类文件和现有收藏项目的归类结果，不会创建 GitHub Lists，也不会修改仓库归属。
+
+![StarForge 工作流程](docs/images/starforge-workflow.png)
 
 ## 环境要求
 
@@ -173,6 +177,8 @@ pnpm taxonomy:generate --provider codex-sdk
 
 1. 按仓库总数自动选取代表性样本，生成稳定分类定义。
 2. 按自动批大小分批归类全部仓库，AI 只返回短 id 和目标 `listName`。
+
+![StarForge 两阶段 AI 分类机制](docs/images/starforge-ai-taxonomy.png)
 
 程序会在本地合并所有批次，最终仍写出完整的 `data/taxonomy.ai.json`。
 
