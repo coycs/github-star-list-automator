@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+.pw-github/
+data/*.raw.json
+data/plan.json
+data/taxonomy.prompt.txt
+data/taxonomy.ai.json
+*.log

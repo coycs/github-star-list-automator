@@ -1,0 +1,35 @@
+{
+  "name": "github-star-list-automator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.30.3",
+  "description": "Plan and automate GitHub Star Lists with GitHub GraphQL and AI-assisted taxonomy generation.",
+  "bin": {
+    "star-lists": "./dist/src/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "fetch": "tsx src/cli.ts fetch-stars",
+    "plan": "tsx src/cli.ts make-plan",
+    "taxonomy:generate": "tsx src/cli.ts ai-taxonomy",
+    "taxonomy:prompt": "tsx src/cli.ts taxonomy-prompt",
+    "lists": "tsx src/cli.ts graphql-lists",
+    "apply": "tsx src/cli.ts graphql-apply",
+    "clean": "tsx src/cli.ts clean-files",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "commander": "^12.1.0",
+    "dotenv": "^16.4.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.5.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.5.0"
+  },
+  "optionalDependencies": {
+    "@openai/codex-sdk": "^0.142.5"
+  }
+}
