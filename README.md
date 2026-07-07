@@ -50,6 +50,8 @@ AI_CATEGORY_COUNT_LIMIT=1-20
 
 `AI_API_BASE` 支持 OpenAI-compatible `/v1` 接口。
 `AI_CATEGORY_COUNT_LIMIT` 是分类数量护栏，格式为 `最少-最多`。AI 会在这个范围内根据收藏项目的主题密度自行判断实际分类数。
+分阶段分类的样本数和批大小默认会按收藏仓库数量自动计算，不需要日常手动配置。
+如果要高级覆盖，可以额外设置 `AI_TAXONOMY_SAMPLE_SIZE` 和 `AI_TAXONOMY_BATCH_SIZE`。
 
 ## 快速开始
 
@@ -98,14 +100,24 @@ pnpm taxonomy:prompt
 
 - `data/taxonomy.prompt.txt`
 
-最简单模式的仓库明细只发送：
+提示词预览会包含两个阶段：
+
+- 阶段 1：只用代表性样本生成分类定义。
+- 阶段 2：展示第 1 批仓库归类提示词形态，真实运行时会使用阶段 1 生成的分类定义。
+
+仓库明细使用 TSV：
 
 ```text
+id
 full_name
 description
+language
+topics
 ```
 
-提示词会附带固定的中文分类偏好：分类要方便找回、`listName` 必须英文且简短、类别少而稳，只有明显重复的主题才单独成类。分类数量由 AI 根据收藏项目的主题密度自行判断，程序只用 `AI_CATEGORY_COUNT_LIMIT` 作为硬性护栏，默认 `1-20`。
+模型在归类阶段只输出短 id 和 `listName`，程序再在本地还原为 `owner/repo`。这样 stars 很多时不会让 AI 一次性输出巨大的 `repos` 数组。
+
+提示词会附带固定的中文分类偏好：分类要方便找回、`listName` 必须英文且简短、类别少而稳，只有明显重复的主题才单独成类，并保留 `Review` 兜底类。分类数量由 AI 根据收藏项目的主题密度自行判断，程序只用 `AI_CATEGORY_COUNT_LIMIT` 作为硬性护栏，默认 `1-20`。
 
 ## 生成分类文件
 
@@ -124,6 +136,13 @@ pnpm taxonomy:generate --provider codex-sdk
 输出：
 
 - `data/taxonomy.ai.json`
+
+生成过程分为两步：
+
+1. 按仓库总数自动选取代表性样本，生成稳定分类定义。
+2. 按自动批大小分批归类全部仓库，AI 只返回短 id 和目标 `listName`。
+
+程序会在本地合并所有批次，最终仍写出完整的 `data/taxonomy.ai.json`。
 
 `data/taxonomy.ai.json` 是本地生成结果，不建议提交到公共仓库。它只保留 GitHub Lists 真正需要的信息：
 
@@ -147,7 +166,7 @@ pnpm taxonomy:generate --provider codex-sdk
 SDK 服务提供方默认在系统临时目录运行，把收藏项目摘要直接放进提示词，不读取项目 `.env`。
 SDK 服务提供方会在终端打印简短进度，例如启动线程、开始回合、收到最终消息，默认 600 秒超时。
 
-提示词固定使用 TSV，只发送 `full_name` 和 `description`，默认包含全部收藏项目，不做截取。
+分类定义阶段只发送代表性样本，批量归类阶段发送当前批次仓库。每个批次使用独立请求，避免全量 stars 堆进同一个 prompt。
 
 ## 生成分类计划
 

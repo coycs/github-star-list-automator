@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 import { Command } from "commander";
 import {
-  buildTaxonomyPromptPayload,
+  buildTaxonomyPromptPreview,
   categoryCountLimitEnvName,
-  formatTaxonomyPrompt,
   generateTaxonomy,
   parseCategoryCountLimit,
+  resolveTaxonomyGenerationTuning,
+  taxonomyBatchSizeEnvName,
+  taxonomySampleSizeEnvName,
   type TaxonomyProvider
 } from "./aiTaxonomy.js";
 import { buildPlan } from "./classifier.js";
@@ -89,12 +91,17 @@ program
     }
 
     const repos = await readJson<StarredRepo[]>(starsFile);
+    const generationTuning = resolveTaxonomyGenerationTuning(repos.length, {
+      sampleSize: readEnv(taxonomySampleSizeEnvName),
+      batchSize: readEnv(taxonomyBatchSizeEnvName)
+    });
     const result = await generateTaxonomy(repos, {
       provider,
       apiKey,
       model,
       baseUrl,
       categoryCountLimit,
+      generationTuning,
       codexApiKey: readEnv("CODEX_API_KEY"),
       codexBaseUrl: readEnv("CODEX_BASE_URL")
     });
@@ -103,6 +110,7 @@ program
 
     console.log(`服务提供方 -> ${provider}`);
     console.log(`分类数量   -> 限制 ${categoryCountLimit.min}-${categoryCountLimit.max}，已生成 ${result.categories.length}`);
+    console.log(`分批策略   -> 样本 ${generationTuning.sampleSize}，每批 ${generationTuning.batchSize}`);
     console.log(`分类文件   -> ${resolveFromCwd(taxonomyFile)}`);
   });
 
@@ -113,11 +121,16 @@ program
     // 预览命令和真实生成共用同一套 prompt 构造逻辑
     const repos = await readJson<StarredRepo[]>(starsFile);
     const categoryCountLimit = parseCategoryCountLimit(readEnv(categoryCountLimitEnvName));
-    const prompt = formatTaxonomyPrompt(buildTaxonomyPromptPayload(repos, categoryCountLimit));
+    const generationTuning = resolveTaxonomyGenerationTuning(repos.length, {
+      sampleSize: readEnv(taxonomySampleSizeEnvName),
+      batchSize: readEnv(taxonomyBatchSizeEnvName)
+    });
+    const prompt = buildTaxonomyPromptPreview(repos, categoryCountLimit, generationTuning);
 
     await writeText(promptFile, prompt);
     console.log(`提示词 -> ${resolveFromCwd(promptFile)}`);
     console.log(`分类数量 -> 限制 ${categoryCountLimit.min}-${categoryCountLimit.max}`);
+    console.log(`分批策略 -> 样本 ${generationTuning.sampleSize}，每批 ${generationTuning.batchSize}`);
     console.log(`字符数 -> ${prompt.length}`);
   });
 

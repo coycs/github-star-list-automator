@@ -10,6 +10,7 @@ export interface AiTaxonomyOptions {
   baseUrl?: string;
   provider?: TaxonomyProvider;
   categoryCountLimit?: CategoryCountLimit;
+  generationTuning?: TaxonomyGenerationTuning;
   codexApiKey?: string;
   codexBaseUrl?: string;
 }
@@ -18,6 +19,51 @@ export interface AiTaxonomyOptions {
 export interface CategoryCountLimit {
   min: number;
   max: number;
+}
+
+/** 分阶段分类的输入规模控制，避免一次性 prompt 和一次性输出过大 */
+export interface TaxonomyGenerationTuning {
+  sampleSize: number;
+  batchSize: number;
+}
+
+/** 结构化提示词载荷，便于测试 prompt 内容而不直接匹配长字符串 */
+export interface TaxonomyDefinitionPromptPayload {
+  task: string;
+  repoCount: number;
+  sampleCount: number;
+  categoryCountLimit: string;
+  fallbackListName: string;
+  userPreference: string[];
+  repositories: PromptRepo[];
+}
+
+/** 批量归类提示词载荷，仓库使用短 id，让模型输出更轻 */
+export interface TaxonomyAssignmentPromptPayload {
+  task: string;
+  batchIndex: number;
+  batchCount: number;
+  repoCount: number;
+  categories: CategoryDefinition[];
+  repositories: PromptRepo[];
+}
+
+export interface CategoryDefinition {
+  listName: string;
+  description: string;
+}
+
+export interface PromptRepo {
+  id: string;
+  fullName: string;
+  description: string;
+  language: string;
+  topics: string;
+}
+
+export interface TaxonomyAssignment {
+  id: string;
+  listName: string;
 }
 
 /** OpenAI-compatible chat completions 的最小响应形状 */
@@ -29,29 +75,24 @@ interface ChatCompletionResponse {
   }>;
 }
 
-/** 放进提示词的仓库摘要，只保留分类所需的最小信息 */
-interface PromptRepo {
-  name: string;
-  description: string;
+interface TaxonomyModelRequest {
+  label: string;
+  prompt: string;
+  schema: Record<string, unknown>;
 }
 
-/** 结构化提示词载荷，便于测试 prompt 内容而不直接匹配长字符串 */
-interface TaxonomyPromptPayload {
-  task: string;
-  repoCount: number;
-  categoryCountLimit: string;
-  fallbackListName: string;
-  userPreference: string[];
-  repositories: PromptRepo[];
-}
+type TaxonomyJsonRequester = (request: TaxonomyModelRequest) => Promise<unknown>;
 
 export const categoryCountLimitEnvName = "AI_CATEGORY_COUNT_LIMIT";
+export const taxonomySampleSizeEnvName = "AI_TAXONOMY_SAMPLE_SIZE";
+export const taxonomyBatchSizeEnvName = "AI_TAXONOMY_BATCH_SIZE";
 
 /** 默认放宽到 1-20，让少量收藏和大量收藏都能由 AI 自己判断 */
 const defaultCategoryCountLimit: CategoryCountLimit = {
   min: 1,
   max: 20
 };
+
 const reviewListName = "Review";
 
 /** 固定分类偏好，和数量护栏一起组成 AI 的行为边界 */
@@ -60,7 +101,7 @@ const userTaxonomyPreference = [
   "listName 必须使用英文，简短、直观、容易记忆",
   "类别要少而稳，不要因为细小差异创建太多 List",
   "优先保留常用大方向，只有明显重复出现的主题才单独成类",
-  `不确定、信息不足、临时兴趣放到 ${reviewListName} 类`
+  `必须保留 ${reviewListName} 类，用于不确定、信息不足或临时兴趣`
 ];
 
 /** 根据 provider 分发到 API 或 Codex SDK 实现 */
@@ -68,7 +109,7 @@ export async function generateTaxonomy(repos: StarredRepo[], options: AiTaxonomy
   return (options.provider ?? "api") === "codex-sdk" ? generateCodexSdkTaxonomy(repos, options) : generateApiTaxonomy(repos, options);
 }
 
-/** 通过 OpenAI-compatible chat completions 生成分类 */
+/** 通过 OpenAI-compatible chat completions 分阶段生成分类 */
 export async function generateApiTaxonomy(repos: StarredRepo[], options: AiTaxonomyOptions): Promise<Taxonomy> {
   if (!options.apiKey) {
     throw new Error("API 服务提供方需要 apiKey");
@@ -78,147 +119,121 @@ export async function generateApiTaxonomy(repos: StarredRepo[], options: AiTaxon
     throw new Error("API 服务提供方需要 model");
   }
 
-  // 分类数量必须贯穿 prompt、schema 和最终校验，避免三处规则不一致
-  const categoryLimit = options.categoryCountLimit ?? defaultCategoryCountLimit;
-  const prompt = buildPrompt(repos, categoryLimit);
-  logProgress(`api：正在发送分类请求（${repos.length} 个仓库）`);
-  const response = await fetch(`${normalizeBaseUrl(options.baseUrl)}/chat/completions`, {
-    method: "POST",
-    signal: timeoutSignal(),
-    headers: {
-      Authorization: `Bearer ${options.apiKey}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      model: options.model,
-      temperature: 0.2,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: systemPrompt(categoryLimit) },
-        { role: "user", content: prompt }
-      ]
-    })
-  });
-
-  const body = await response.text();
-  if (!response.ok) {
-    throw new Error(`AI 分类请求失败：${response.status} ${response.statusText}\n${body}`);
-  }
-
-  const completion = JSON.parse(body) as ChatCompletionResponse;
-  const content = completion.choices?.[0]?.message?.content;
-  if (!content) {
-    throw new Error("AI 分类响应没有包含消息内容");
-  }
-
-  logProgress("api：已收到分类响应");
-  return normalizeAiTaxonomyResult(parseJsonObject(content), categoryLimit);
+  return generateStagedTaxonomy(repos, options, "api", (request) => requestApiJson(request, options));
 }
 
-/** 通过本机 Codex SDK 生成分类，适合复用本地 Codex 认证 */
+/** 通过本机 Codex SDK 分阶段生成分类，适合复用本地 Codex 认证 */
 export async function generateCodexSdkTaxonomy(repos: StarredRepo[], options: AiTaxonomyOptions): Promise<Taxonomy> {
   logProgress("codex-sdk：正在加载 SDK");
   const sdk = await importOptionalCodexSdk();
-  const categoryLimit = options.categoryCountLimit ?? defaultCategoryCountLimit;
-  const prompt = [systemPrompt(categoryLimit), "", "输入：", buildPrompt(repos, categoryLimit), "", "只返回一个 JSON 对象，不要 Markdown，不要额外说明"].join("\n");
-  logProgress(`codex-sdk：正在启动 agent（${repos.length} 个仓库，提示词 ${prompt.length} 个字符）`);
-  const abortController = new AbortController();
-  const timeout = createAbortTimeout(abortController);
 
-  // 只给 agent 极小环境变量白名单，并关闭网络与写权限，避免分类任务产生外部副作用
   const codex = new sdk.Codex({
     apiKey: options.codexApiKey,
     baseUrl: options.codexBaseUrl,
     env: sanitizedAgentEnv()
   });
-  const thread = codex.startThread({
-    model: options.model,
-    sandboxMode: "read-only",
-    workingDirectory: os.tmpdir(),
-    skipGitRepoCheck: true,
-    approvalPolicy: "never",
-    networkAccessEnabled: false,
-    webSearchMode: "disabled"
-  });
 
-  let finalResponse = "";
-  try {
-    // outputSchema 让 SDK 层先约束 JSON 形状，后续 normalize 再做业务校验
-    const streamed = await thread.runStreamed(prompt, {
-      outputSchema: taxonomyResultJsonSchema(categoryLimit),
-      signal: abortController.signal
-    });
-
-    try {
-      for await (const event of streamed.events) {
-        if (event.type === "item.completed" && event.item.type === "agent_message") {
-          finalResponse = event.item.text;
-          logProgress("codex-sdk：已收到最终消息");
-          break;
-        } else if (event.type === "turn.failed") {
-          throw new Error(`Codex SDK 分类生成失败：${event.error.message}`);
-        } else if (event.type === "error") {
-          throw new Error(`Codex SDK 分类生成失败：${event.message}`);
-        }
-      }
-    } catch (error) {
-      if (!finalResponse || !isAbortError(error)) {
-        throw error;
-      }
-    }
-  } finally {
-    clearTimeout(timeout);
-  }
-
-  if (!finalResponse) {
-    throw new Error("Codex SDK 没有返回最终响应");
-  }
-
-  return normalizeAiTaxonomyResult(parseJsonObject(finalResponse), categoryLimit);
+  return generateStagedTaxonomy(repos, options, "codex-sdk", (request) => requestCodexJson(request, codex, options.model));
 }
 
-/** 构造 prompt 的结构化输入，仓库按收藏时间倒序排列，方便 AI 优先看到近期兴趣 */
-export function buildTaxonomyPromptPayload(repos: StarredRepo[], categoryLimit: CategoryCountLimit = defaultCategoryCountLimit): TaxonomyPromptPayload {
+/** 构造分类定义提示词载荷，只取代表性样本，让模型先稳定设计 List 边界 */
+export function buildTaxonomyDefinitionPromptPayload(
+  repos: StarredRepo[],
+  categoryLimit: CategoryCountLimit = defaultCategoryCountLimit,
+  sampleSize = resolveTaxonomyGenerationTuning(repos.length).sampleSize
+): TaxonomyDefinitionPromptPayload {
+  const sorted = sortReposForPrompt(repos);
+  const sample = selectRepresentativeRepos(sorted, sampleSize);
+
   return {
-    task: "生成实用的 GitHub Star Lists 分类，并把每个仓库分配到唯一一个 List",
+    task: "先设计实用的 GitHub Star Lists 分类定义，不要在这个阶段分配全部仓库",
     repoCount: repos.length,
+    sampleCount: sample.length,
     categoryCountLimit: formatCategoryCountLimit(categoryLimit),
     fallbackListName: reviewListName,
     userPreference: userTaxonomyPreference,
-    repositories: repos
-      .slice()
-      .sort((a, b) => (Date.parse(b.starred_at ?? "") || 0) - (Date.parse(a.starred_at ?? "") || 0))
-      .map((repo) => ({
-        name: repo.full_name,
-        description: repo.description ?? ""
-      }))
+    repositories: toPromptRepos(sample, 1)
   };
 }
 
-/** 把结构化载荷格式化为最终发给 AI 的 TSV prompt */
-export function formatTaxonomyPrompt(payload: TaxonomyPromptPayload): string {
+/** 把分类定义载荷格式化为最终发给 AI 的 TSV prompt */
+export function formatTaxonomyDefinitionPrompt(payload: TaxonomyDefinitionPromptPayload): string {
   return [
     `任务：${payload.task}`,
-    `仓库数量：${payload.repoCount}`,
+    `仓库总数：${payload.repoCount}`,
+    `本阶段样本数：${payload.sampleCount}`,
     `分类数量：自行选择最有用的数量，硬性范围 ${payload.categoryCountLimit}`,
-    `不确定仓库的兜底 listName：${payload.fallbackListName}`,
-    '输出 JSON 结构：{"categories":[{"listName":"简短英文名称","description":"一句简洁说明","repos":["owner/repo"]}]}',
-    "规则：分类数量必须在硬性范围内；每个输入 full_name 必须且只能出现一次；只能使用输入中的 full_name；listName 必须使用英文；不要输出 id、topics、keywords、languages、priority、examples、whenToUse、notFor 或 negativeKeywords",
+    `必须包含兜底 listName：${payload.fallbackListName}`,
+    '输出 JSON 结构：{"categories":[{"listName":"简短英文名称","description":"一句简洁说明"}]}',
+    "规则：只设计分类定义，不要输出 repos 或 assignments；listName 必须使用英文；分类数量必须在硬性范围内；不要输出 id、topics、keywords、languages、priority、examples、whenToUse、notFor 或 negativeKeywords",
     "用户分类偏好：",
     ...payload.userPreference.map((item) => `- ${item}`),
-    "仓库输入格式为 TSV，列名是 full_name 和 description",
-    "full_name\tdescription",
-    ...payload.repositories.map((repo) => `${tsvCell(repo.name)}\t${tsvCell(repo.description)}`)
+    "仓库样本格式为 TSV，列名是 id、full_name、description、language、topics",
+    "id\tfull_name\tdescription\tlanguage\ttopics",
+    ...payload.repositories.map(formatPromptRepo)
   ].join("\n");
 }
 
-/** 便捷构造完整 prompt，供 API、Codex SDK 和预览命令共用 */
-export function buildPrompt(repos: StarredRepo[], categoryLimit: CategoryCountLimit = defaultCategoryCountLimit): string {
-  return formatTaxonomyPrompt(buildTaxonomyPromptPayload(repos, categoryLimit));
+/** 构造单批仓库归类提示词载荷，分类定义来自上一阶段 */
+export function buildTaxonomyAssignmentPromptPayload(
+  repositories: PromptRepo[],
+  categories: CategoryDefinition[],
+  batchIndex: number,
+  batchCount: number
+): TaxonomyAssignmentPromptPayload {
+  return {
+    task: "根据固定分类定义，把当前批次每个仓库分配到唯一一个 listName",
+    batchIndex,
+    batchCount,
+    repoCount: repositories.length,
+    categories,
+    repositories
+  };
 }
 
-/** Codex SDK 使用的 JSON schema，和 normalize 使用同一个数量护栏 */
-export function taxonomyResultJsonSchema(categoryLimit: CategoryCountLimit = defaultCategoryCountLimit): Record<string, unknown> {
+/** 把批量归类载荷格式化为最终发给 AI 的 TSV prompt */
+export function formatTaxonomyAssignmentPrompt(payload: TaxonomyAssignmentPromptPayload): string {
+  return [
+    `任务：${payload.task}`,
+    `批次：${payload.batchIndex}/${payload.batchCount}`,
+    `本批仓库数：${payload.repoCount}`,
+    '输出 JSON 结构：{"assignments":[{"id":"r1","listName":"AI Tools"}]}',
+    "规则：每个输入 id 必须且只能出现一次；listName 只能使用分类定义中的名称；不确定时使用 Review；不要输出 full_name、description、reason 或额外字段",
+    "分类定义：",
+    ...payload.categories.map((category) => `- ${category.listName}: ${category.description}`),
+    "仓库输入格式为 TSV，列名是 id、full_name、description、language、topics",
+    "id\tfull_name\tdescription\tlanguage\ttopics",
+    ...payload.repositories.map(formatPromptRepo)
+  ].join("\n");
+}
+
+/** 预览命令输出阶段 1 的真实 prompt，以及阶段 2 的首批输入形态 */
+export function buildTaxonomyPromptPreview(
+  repos: StarredRepo[],
+  categoryLimit: CategoryCountLimit = defaultCategoryCountLimit,
+  tuning: TaxonomyGenerationTuning = resolveTaxonomyGenerationTuning(repos.length)
+): string {
+  const sorted = sortReposForPrompt(repos);
+  const indexedRepos = toPromptRepos(sorted, 1);
+  const batchCount = Math.max(1, Math.ceil(indexedRepos.length / tuning.batchSize));
+  const firstBatch = indexedRepos.slice(0, tuning.batchSize);
+  const definitionPrompt = formatTaxonomyDefinitionPrompt(buildTaxonomyDefinitionPromptPayload(sorted, categoryLimit, tuning.sampleSize));
+  const assignmentPrompt = formatTaxonomyAssignmentPrompt(
+    buildTaxonomyAssignmentPromptPayload(firstBatch, [sampleCategoryDefinition(), reviewCategoryDefinition()], 1, batchCount)
+  );
+
+  return [
+    "阶段 1：分类定义提示词",
+    definitionPrompt,
+    "",
+    "阶段 2：批量归类提示词示例",
+    "真实运行会使用阶段 1 返回的分类定义；这里用示例分类展示第 1 批输入形态",
+    assignmentPrompt
+  ].join("\n");
+}
+
+/** 分类定义阶段使用的 JSON schema，和 normalize 使用同一个数量护栏 */
+export function taxonomyDefinitionJsonSchema(categoryLimit: CategoryCountLimit = defaultCategoryCountLimit): Record<string, unknown> {
   return {
     type: "object",
     additionalProperties: false,
@@ -231,11 +246,35 @@ export function taxonomyResultJsonSchema(categoryLimit: CategoryCountLimit = def
         items: {
           type: "object",
           additionalProperties: false,
-          required: ["listName", "description", "repos"],
+          required: ["listName", "description"],
           properties: {
             listName: { type: "string" },
-            description: { type: "string" },
-            repos: { type: "array", items: { type: "string" } }
+            description: { type: "string" }
+          }
+        }
+      }
+    }
+  };
+}
+
+/** 批量归类阶段使用的 JSON schema，要求每个输入 id 都有一个短输出 */
+export function taxonomyAssignmentJsonSchema(batchSize: number): Record<string, unknown> {
+  return {
+    type: "object",
+    additionalProperties: false,
+    required: ["assignments"],
+    properties: {
+      assignments: {
+        type: "array",
+        minItems: batchSize,
+        maxItems: batchSize,
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["id", "listName"],
+          properties: {
+            id: { type: "string" },
+            listName: { type: "string" }
           }
         }
       }
@@ -273,11 +312,113 @@ export function normalizeAiTaxonomyResult(value: unknown, categoryLimit: Categor
   }
 
   const categories = dedupeRepoAssignments(dedupeCategories(rawCategories.map(normalizeCategory).filter(Boolean) as CategoryConfig[]));
-  if (categories.length < categoryLimit.min || categories.length > categoryLimit.max) {
-    throw new Error(`AI 生成了 ${categories.length} 个分类，期望范围为 ${formatCategoryCountLimit(categoryLimit)}`);
-  }
+  validateCategoryCount(categories, categoryLimit);
 
   return { categories };
+}
+
+/** 清洗分类定义阶段输出，并在有空间时补齐 Review 兜底分类 */
+export function normalizeTaxonomyDefinitions(value: unknown, categoryLimit: CategoryCountLimit = defaultCategoryCountLimit): CategoryDefinition[] {
+  const root = value as { categories?: unknown };
+  if (!Array.isArray(root.categories)) {
+    throw new Error("AI 分类定义响应必须包含 categories");
+  }
+
+  const categories = ensureReviewCategory(dedupeCategoryDefinitions(root.categories.map(normalizeCategoryDefinition).filter(Boolean) as CategoryDefinition[]), categoryLimit);
+  validateCategoryCount(categories, categoryLimit);
+  return categories;
+}
+
+/** 清洗单批短 id 归类输出，缺失或无效分类会落入 Review */
+export function normalizeTaxonomyAssignments(value: unknown, repositories: PromptRepo[], categories: CategoryDefinition[]): TaxonomyAssignment[] {
+  const root = value as { assignments?: unknown };
+  if (!Array.isArray(root.assignments)) {
+    throw new Error("AI 批量归类响应必须包含 assignments");
+  }
+
+  const repoById = new Map(repositories.map((repo) => [repo.id, repo]));
+  const listNameByKey = new Map(categories.map((category) => [normalizeListName(category.listName), category.listName]));
+  const fallbackListName = findReviewCategory(categories)?.listName ?? categories[0]?.listName;
+  if (!fallbackListName) {
+    throw new Error("批量归类需要至少一个分类定义");
+  }
+
+  const assignments = new Map<string, TaxonomyAssignment>();
+  for (const item of root.assignments) {
+    const raw = item as Partial<TaxonomyAssignment>;
+    const id = stringValue(raw.id);
+    if (!repoById.has(id) || assignments.has(id)) {
+      continue;
+    }
+
+    const listName = listNameByKey.get(normalizeListName(stringValue(raw.listName))) ?? fallbackListName;
+    assignments.set(id, { id, listName });
+  }
+
+  for (const repo of repositories) {
+    if (!assignments.has(repo.id)) {
+      assignments.set(repo.id, { id: repo.id, listName: fallbackListName });
+    }
+  }
+
+  return repositories.map((repo) => assignments.get(repo.id) as TaxonomyAssignment);
+}
+
+/** 把分类定义和所有批次归类结果合并成最终 taxonomy.ai.json 形状 */
+export function mergeTaxonomyAssignments(
+  categories: CategoryDefinition[],
+  repositories: PromptRepo[],
+  assignments: TaxonomyAssignment[],
+  categoryLimit: CategoryCountLimit = defaultCategoryCountLimit
+): Taxonomy {
+  const repoById = new Map(repositories.map((repo) => [repo.id, repo]));
+  const categoryByKey = new Map(
+    categories.map((category) => [
+      normalizeListName(category.listName),
+      {
+        listName: category.listName,
+        description: category.description,
+        repos: [] as string[]
+      }
+    ])
+  );
+  const fallbackCategory = findReviewCategory(categories) ?? categories[0];
+  if (!fallbackCategory) {
+    throw new Error("合并分类结果需要至少一个分类定义");
+  }
+
+  const seen = new Set<string>();
+  for (const assignment of assignments) {
+    if (seen.has(assignment.id)) {
+      continue;
+    }
+
+    const repo = repoById.get(assignment.id);
+    if (!repo) {
+      continue;
+    }
+
+    const category = categoryByKey.get(normalizeListName(assignment.listName)) ?? categoryByKey.get(normalizeListName(fallbackCategory.listName));
+    if (!category) {
+      throw new Error(`找不到兜底分类：${fallbackCategory.listName}`);
+    }
+
+    category.repos.push(repo.fullName);
+    seen.add(assignment.id);
+  }
+
+  for (const repo of repositories) {
+    if (!seen.has(repo.id)) {
+      const fallback = categoryByKey.get(normalizeListName(fallbackCategory.listName));
+      if (!fallback) {
+        throw new Error(`找不到兜底分类：${fallbackCategory.listName}`);
+      }
+
+      fallback.repos.push(repo.fullName);
+    }
+  }
+
+  return normalizeAiTaxonomyResult({ categories: [...categoryByKey.values()] }, categoryLimit);
 }
 
 /** 解析形如 1-20 的分类数量环境变量 */
@@ -300,26 +441,281 @@ export function parseCategoryCountLimit(value: string | undefined, envName = cat
   return { min, max };
 }
 
-/** 系统提示词负责约束分类价值观，用户 prompt 负责提供仓库数据 */
-function systemPrompt(categoryLimit: CategoryCountLimit): string {
+/** 根据仓库数量自动推导分阶段规模，环境变量只作为高级覆盖项 */
+export function resolveTaxonomyGenerationTuning(repoCount: number, values: { sampleSize?: string; batchSize?: string } = {}): TaxonomyGenerationTuning {
+  const automatic = autoTaxonomyGenerationTuning(repoCount);
+  return {
+    sampleSize: Math.min(Math.max(1, repoCount), parsePositiveInteger(values.sampleSize, taxonomySampleSizeEnvName, automatic.sampleSize)),
+    batchSize: Math.min(Math.max(1, repoCount), parsePositiveInteger(values.batchSize, taxonomyBatchSizeEnvName, automatic.batchSize))
+  };
+}
+
+function parsePositiveInteger(value: string | undefined, envName: string, fallback: number): number {
+  if (!value) {
+    return fallback;
+  }
+
+  const parsed = Number.parseInt(value, 10);
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || String(parsed) !== value.trim()) {
+    throw new Error(`${envName} 必须是正整数`);
+  }
+
+  return parsed;
+}
+
+/** 小集合直接全量看，大集合按比例抽样并设上限，避免分类定义阶段退化成全量 prompt */
+function autoTaxonomyGenerationTuning(repoCount: number): TaxonomyGenerationTuning {
+  const positiveRepoCount = Math.max(1, repoCount);
+  const sampleSize = positiveRepoCount <= 240 ? positiveRepoCount : clamp(Math.ceil(positiveRepoCount * 0.3), 120, 320);
+  const batchSize = positiveRepoCount <= 80 ? positiveRepoCount : positiveRepoCount <= 300 ? 80 : positiveRepoCount <= 1000 ? 120 : 150;
+
+  return { sampleSize, batchSize };
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+async function generateStagedTaxonomy(
+  repos: StarredRepo[],
+  options: AiTaxonomyOptions,
+  providerLabel: TaxonomyProvider,
+  requestJson: TaxonomyJsonRequester
+): Promise<Taxonomy> {
+  const categoryLimit = options.categoryCountLimit ?? defaultCategoryCountLimit;
+  const sortedRepos = sortReposForPrompt(repos);
+  const tuning = options.generationTuning ?? resolveTaxonomyGenerationTuning(sortedRepos.length);
+
+  if (sortedRepos.length === 0) {
+    return normalizeAiTaxonomyResult({ categories: [reviewCategory()] }, categoryLimit);
+  }
+
+  const definitionPayload = buildTaxonomyDefinitionPromptPayload(sortedRepos, categoryLimit, tuning.sampleSize);
+  const definitionPrompt = formatTaxonomyDefinitionPrompt(definitionPayload);
+  const definitions = normalizeTaxonomyDefinitions(
+    await requestJson({
+      label: `分类定义，样本 ${definitionPayload.sampleCount}/${definitionPayload.repoCount}`,
+      prompt: definitionPrompt,
+      schema: taxonomyDefinitionJsonSchema(categoryLimit)
+    }),
+    categoryLimit
+  );
+  logProgress(`${providerLabel}：已生成 ${definitions.length} 个分类定义`);
+
+  const indexedRepos = toPromptRepos(sortedRepos, 1);
+  const batches = chunkArray(indexedRepos, tuning.batchSize);
+  const assignments: TaxonomyAssignment[] = [];
+  for (let index = 0; index < batches.length; index += 1) {
+    const batch = batches[index];
+    const assignmentPrompt = formatTaxonomyAssignmentPrompt(buildTaxonomyAssignmentPromptPayload(batch, definitions, index + 1, batches.length));
+    const batchAssignments = normalizeTaxonomyAssignments(
+      await requestJson({
+        label: `第 ${index + 1}/${batches.length} 批归类，${batch.length} 个仓库`,
+        prompt: assignmentPrompt,
+        schema: taxonomyAssignmentJsonSchema(batch.length)
+      }),
+      batch,
+      definitions
+    );
+    assignments.push(...batchAssignments);
+  }
+
+  return mergeTaxonomyAssignments(definitions, indexedRepos, assignments, categoryLimit);
+}
+
+async function requestApiJson(request: TaxonomyModelRequest, options: AiTaxonomyOptions): Promise<unknown> {
+  logProgress(`api：正在生成${request.label}（提示词 ${request.prompt.length} 个字符）`);
+  const response = await fetch(`${normalizeBaseUrl(options.baseUrl)}/chat/completions`, {
+    method: "POST",
+    signal: timeoutSignal(),
+    headers: {
+      Authorization: `Bearer ${options.apiKey}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      model: options.model,
+      temperature: 0.2,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: systemPrompt() },
+        { role: "user", content: request.prompt }
+      ]
+    })
+  });
+
+  const body = await response.text();
+  if (!response.ok) {
+    throw new Error(`AI 分类请求失败：${response.status} ${response.statusText}\n${body}`);
+  }
+
+  const completion = JSON.parse(body) as ChatCompletionResponse;
+  const content = completion.choices?.[0]?.message?.content;
+  if (!content) {
+    throw new Error("AI 分类响应没有包含消息内容");
+  }
+
+  logProgress(`api：已收到${request.label}响应`);
+  return parseJsonObject(content);
+}
+
+async function requestCodexJson(request: TaxonomyModelRequest, codex: import("@openai/codex-sdk").Codex, model: string | undefined): Promise<unknown> {
+  logProgress(`codex-sdk：正在生成${request.label}（提示词 ${request.prompt.length} 个字符）`);
+  const abortController = new AbortController();
+  const timeout = createAbortTimeout(abortController);
+  const thread = codex.startThread({
+    model,
+    sandboxMode: "read-only",
+    workingDirectory: os.tmpdir(),
+    skipGitRepoCheck: true,
+    approvalPolicy: "never",
+    networkAccessEnabled: false,
+    webSearchMode: "disabled"
+  });
+
+  let finalResponse = "";
+  try {
+    const streamed = await thread.runStreamed(request.prompt, {
+      outputSchema: request.schema,
+      signal: abortController.signal
+    });
+
+    try {
+      for await (const event of streamed.events) {
+        if (event.type === "item.completed" && event.item.type === "agent_message") {
+          finalResponse = event.item.text;
+          logProgress(`codex-sdk：已收到${request.label}最终消息`);
+          break;
+        } else if (event.type === "turn.failed") {
+          throw new Error(`Codex SDK 分类生成失败：${event.error.message}`);
+        } else if (event.type === "error") {
+          throw new Error(`Codex SDK 分类生成失败：${event.message}`);
+        }
+      }
+    } catch (error) {
+      if (!finalResponse || !isAbortError(error)) {
+        throw error;
+      }
+    }
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  if (!finalResponse) {
+    throw new Error("Codex SDK 没有返回最终响应");
+  }
+
+  return parseJsonObject(finalResponse);
+}
+
+/** 系统提示词只约束输出纪律，阶段任务由用户 prompt 明确描述 */
+function systemPrompt(): string {
   return [
     "你正在为开发者设计 GitHub Star Lists 分类",
-    `你自己判断最合适的分类数量，硬性范围为 ${formatCategoryCountLimit(categoryLimit)} 个`,
     "优先按用途和使用场景分，不要按细小技术差异过度拆分",
     "listName 必须使用英文，简短、直观、容易记忆",
-    `不确定、信息不足、临时兴趣放到 ${reviewListName} 类`,
-    "每个输入仓库必须且只能出现在一个 category.repos 数组中",
     "只返回符合指定结构的有效 JSON，不要 Markdown，不要额外说明"
   ].join(" ");
+}
+
+function sortReposForPrompt(repos: StarredRepo[]): StarredRepo[] {
+  return repos.slice().sort((a, b) => (Date.parse(b.starred_at ?? "") || 0) - (Date.parse(a.starred_at ?? "") || 0));
+}
+
+function selectRepresentativeRepos(repos: StarredRepo[], sampleSize: number): StarredRepo[] {
+  if (repos.length <= sampleSize) {
+    return repos;
+  }
+
+  const recentCount = Math.ceil(sampleSize / 2);
+  const selected = repos.slice(0, recentCount);
+  const remaining = repos.slice(recentCount);
+  const needed = sampleSize - selected.length;
+
+  for (let index = 0; index < needed; index += 1) {
+    const position = Math.floor((index * remaining.length) / needed);
+    selected.push(remaining[Math.min(position, remaining.length - 1)]);
+  }
+
+  return dedupeReposByFullName(selected).slice(0, sampleSize);
+}
+
+function toPromptRepos(repos: StarredRepo[], startIndex: number): PromptRepo[] {
+  return repos.map((repo, index) => ({
+    id: `r${startIndex + index}`,
+    fullName: repo.full_name,
+    description: repo.description ?? "",
+    language: repo.language ?? "",
+    topics: repo.topics.join(",")
+  }));
+}
+
+function formatPromptRepo(repo: PromptRepo): string {
+  return [repo.id, repo.fullName, repo.description, repo.language, repo.topics].map(tsvCell).join("\t");
+}
+
+function sampleCategoryDefinition(): CategoryDefinition {
+  return {
+    listName: "Example Tools",
+    description: "示例分类定义，真实运行时由阶段 1 生成"
+  };
+}
+
+function reviewCategoryDefinition(): CategoryDefinition {
+  return {
+    listName: reviewListName,
+    description: "信息不足、不确定或需要手动复核的仓库"
+  };
+}
+
+function reviewCategory(): CategoryConfig {
+  return {
+    ...reviewCategoryDefinition(),
+    repos: []
+  };
+}
+
+function ensureReviewCategory(categories: CategoryDefinition[], categoryLimit: CategoryCountLimit): CategoryDefinition[] {
+  if (categories.some((category) => normalizeListName(category.listName) === normalizeListName(reviewListName))) {
+    return categories;
+  }
+
+  if (categories.length >= categoryLimit.max) {
+    return categories;
+  }
+
+  return [...categories, reviewCategoryDefinition()];
+}
+
+function findReviewCategory(categories: CategoryDefinition[]): CategoryDefinition | undefined {
+  return categories.find((category) => normalizeListName(category.listName) === normalizeListName(reviewListName));
+}
+
+function validateCategoryCount(categories: Array<{ listName: string }>, categoryLimit: CategoryCountLimit): void {
+  if (categories.length < categoryLimit.min || categories.length > categoryLimit.max) {
+    throw new Error(`AI 生成了 ${categories.length} 个分类，期望范围为 ${formatCategoryCountLimit(categoryLimit)}`);
+  }
 }
 
 function formatCategoryCountLimit(categoryLimit: CategoryCountLimit): string {
   return `${categoryLimit.min}-${categoryLimit.max}`;
 }
 
-/** 归一化单个分类，过滤掉不完整或不合法的仓库引用 */
+/** 归一化单个最终分类，过滤掉不完整或不合法的仓库引用 */
 function normalizeCategory(value: unknown): CategoryConfig | null {
   const raw = value as Partial<CategoryConfig>;
+  const definition = normalizeCategoryDefinition(raw);
+  if (!definition) {
+    return null;
+  }
+
+  return {
+    ...definition,
+    repos: stringArray(raw.repos)?.filter((repo) => /^[^/\s]+\/[^/\s]+$/.test(repo)) ?? []
+  };
+}
+
+function normalizeCategoryDefinition(value: unknown): CategoryDefinition | null {
+  const raw = value as Partial<CategoryDefinition>;
   const listName = stringValue(raw.listName);
   if (!listName) {
     return null;
@@ -331,8 +727,7 @@ function normalizeCategory(value: unknown): CategoryConfig | null {
 
   return {
     listName,
-    description: stringValue(raw.description) || "需要手动补充这个 List 的边界说明",
-    repos: stringArray(raw.repos)?.filter((repo) => /^[^/\s]+\/[^/\s]+$/.test(repo)) ?? []
+    description: stringValue(raw.description) || "需要手动补充这个 List 的边界说明"
   };
 }
 
@@ -340,7 +735,20 @@ function normalizeCategory(value: unknown): CategoryConfig | null {
 function dedupeCategories(categories: CategoryConfig[]): CategoryConfig[] {
   const seen = new Set<string>();
   return categories.filter((category) => {
-    const key = category.listName.toLowerCase();
+    const key = normalizeListName(category.listName);
+    if (seen.has(key)) {
+      return false;
+    }
+
+    seen.add(key);
+    return true;
+  });
+}
+
+function dedupeCategoryDefinitions(categories: CategoryDefinition[]): CategoryDefinition[] {
+  const seen = new Set<string>();
+  return categories.filter((category) => {
+    const key = normalizeListName(category.listName);
     if (seen.has(key)) {
       return false;
     }
@@ -367,6 +775,19 @@ function dedupeRepoAssignments(categories: CategoryConfig[]): CategoryConfig[] {
   }));
 }
 
+function dedupeReposByFullName(repos: StarredRepo[]): StarredRepo[] {
+  const seen = new Set<string>();
+  return repos.filter((repo) => {
+    const key = repo.full_name.toLowerCase();
+    if (seen.has(key)) {
+      return false;
+    }
+
+    seen.add(key);
+    return true;
+  });
+}
+
 function isEnglishListName(value: string): boolean {
   return /[A-Za-z]/.test(value) && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(value);
 }
@@ -383,6 +804,19 @@ function stringArray(value: unknown): string[] | undefined {
 
 function stringValue(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
+}
+
+function normalizeListName(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+function chunkArray<T>(values: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let index = 0; index < values.length; index += size) {
+    chunks.push(values.slice(index, index + size));
+  }
+
+  return chunks;
 }
 
 function isAbortError(error: unknown): boolean {
