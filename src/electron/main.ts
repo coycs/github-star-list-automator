@@ -27,7 +27,7 @@ async function createWindow(): Promise<void> {
     height: 780,
     minWidth: 980,
     minHeight: 680,
-    title: "GitHub Star List Automator",
+    title: "StarForge",
     backgroundColor: "#f7f8fa",
     webPreferences: {
       preload: path.join(currentDir, "preload.js"),

@@ -1,13 +1,13 @@
 {
-  "name": "github-star-list-automator",
+  "name": "starforge",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "main": "./dist/src/electron/main.js",
   "packageManager": "pnpm@10.30.3",
-  "description": "用 AI 整理 GitHub 收藏项目，生成可复核分类计划，并通过 GitHub GraphQL 写入 Star Lists",
+  "description": "StarForge 用 AI 锻造 GitHub 收藏分类计划，并通过 GitHub GraphQL 写入 Star Lists",
   "bin": {
-    "star-lists": "./dist/src/cli.js"
+    "starforge": "./dist/src/cli.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/copy-electron-assets.mjs",

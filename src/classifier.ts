@@ -32,7 +32,7 @@ export function buildPlan(repos: StarredRepo[], taxonomy: Taxonomy): Plan {
     generatedAt: new Date().toISOString(),
     source: {
       repoCount: repos.length,
-      generatedBy: "github-star-list-automator"
+      generatedBy: "StarForge"
     },
     summary: {
       byCategory,

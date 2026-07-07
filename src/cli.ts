@@ -14,8 +14,8 @@ import type { TaxonomyProvider } from "./aiTaxonomy.js";
 const program = new Command();
 
 program
-  .name("star-lists")
-  .description("用 AI 辅助规划并自动写入 GitHub Star Lists")
+  .name("starforge")
+  .description("StarForge 用 AI 辅助规划并自动写入 GitHub Star Lists")
   .version("0.1.0");
 
 program

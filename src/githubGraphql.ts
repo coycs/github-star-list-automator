@@ -68,7 +68,7 @@ export class GitHubGraphQLClient {
       headers: {
         Authorization: `Bearer ${this.token}`,
         "Content-Type": "application/json",
-        "User-Agent": "github-star-list-automator",
+        "User-Agent": "StarForge",
         "X-GitHub-Api-Version": "2022-11-28"
       },
       body: JSON.stringify({ query, variables })

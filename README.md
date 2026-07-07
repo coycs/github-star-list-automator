@@ -1,6 +1,6 @@
-# GitHub 收藏列表自动整理工具
+# StarForge
 
-把 GitHub 收藏项目先整理成可复核的分类计划，再通过 GitHub GraphQL User Lists API 写入新的 Star Lists。
+用 AI 把 GitHub 收藏项目锻造成可复核的分类计划，再通过 GitHub GraphQL User Lists API 写入新的 Star Lists。
 
 项目主线只有一条：
 
@@ -28,7 +28,7 @@ GraphQL 读取和写入 Star Lists 需要 GitHub token。请使用经典 token�
 ## 安装
 
 ```powershell
-Set-Location G:\develop\project\github-star-list-automator
+Set-Location <你的 StarForge 项目目录>
 pnpm install
 Copy-Item .env.example .env
 ```

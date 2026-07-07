@@ -4,7 +4,7 @@
 
 ## 项目概览
 
-`github-star-list-automator` 用于把 GitHub 收藏项目整理成可复核的 GitHub Star Lists 计划，并通过 GitHub GraphQL User Lists API 写入 Lists。
+`StarForge` 用于把 GitHub 收藏项目整理成可复核的 GitHub Star Lists 计划，并通过 GitHub GraphQL User Lists API 写入 Lists。
 
 主流程：
 

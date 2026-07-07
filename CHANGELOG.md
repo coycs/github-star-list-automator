@@ -8,6 +8,7 @@
 
 ### 新增
 
+- 项目统一命名为 StarForge，CLI 二进制入口改为 `starforge`。
 - 新增 `AI_CATEGORY_COUNT_LIMIT` 环境变量，用一个配置统一维护 AI 分类数量护栏，默认 `1-20`。
 - 新增自动分阶段规模计算，并允许用 `AI_TAXONOMY_SAMPLE_SIZE` 和 `AI_TAXONOMY_BATCH_SIZE` 做高级覆盖。
 - 新增 Electron 桌面端，支持配置 `.env`、运行完整分类流程、查看本地状态和执行写入预览。
@@ -43,7 +44,7 @@
 
 ### 新增
 
-- 初始化 GitHub 收藏列表自动整理工具项目。
+- 初始化 StarForge 项目。
 - 支持通过 GitHub GraphQL 或 REST 拉取收藏仓库。
 - 支持通过 AI API 服务提供方生成 `data/taxonomy.ai.json`。
 - 支持通过 `@openai/codex-sdk` 使用本地 Codex agent 生成分类文件。
