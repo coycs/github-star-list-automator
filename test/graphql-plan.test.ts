@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { planGraphqlListUpdates } from "../src/githubGraphql.js";
+import { deleteUserListMutation, planGraphqlListUpdates } from "../src/githubGraphql.js";
 import type { GitHubUserList, Plan } from "../src/types.js";
 
 test("通过替换现有 List 归属来规划 GraphQL 更新", () => {
@@ -45,6 +45,11 @@ test("跳过只在目标 List 中的仓库", () => {
   ]);
 
   assert.equal(updates[0].status, "already-in-list");
+});
+
+test("删除 List mutation 不请求 user 节点", () => {
+  assert.match(deleteUserListMutation, /clientMutationId/);
+  assert.doesNotMatch(deleteUserListMutation, /user\s*\{/);
 });
 
 function lists(): GitHubUserList[] {

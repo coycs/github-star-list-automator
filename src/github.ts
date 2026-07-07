@@ -1,4 +1,5 @@
 import type { StarredRepo } from "./types.js";
+import { delay, enrichGitHubNetworkError, isTransientFetchError } from "./network.js";
 
 /** REST 收藏拉取参数，主要用于无 token 的公开用户兜底路径 */
 export interface FetchStarsOptions {
@@ -25,13 +26,7 @@ export async function fetchStarredRepos(options: FetchStarsOptions): Promise<Sta
     url.searchParams.set("sort", "created");
     url.searchParams.set("direction", "desc");
 
-    const response = await fetch(url, {
-      headers: {
-        Accept: "application/vnd.github.star+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-        ...(options.token ? { Authorization: `Bearer ${options.token}` } : {})
-      }
-    });
+    const response = await fetchGitHubRest(url, options.token);
 
     if (!response.ok) {
       const body = await response.text();
@@ -54,6 +49,41 @@ export async function fetchStarredRepos(options: FetchStarsOptions): Promise<Sta
   }
 
   return repos;
+}
+
+async function fetchGitHubRest(url: URL, token: string | undefined): Promise<Response> {
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(90_000),
+        headers: {
+          Accept: "application/vnd.github.star+json",
+          "X-GitHub-Api-Version": "2022-11-28",
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        }
+      });
+
+      if (isTransientHttpStatus(response.status) && attempt < 3) {
+        await response.text().catch(() => "");
+        await delay(600 * attempt);
+        continue;
+      }
+
+      return response;
+    } catch (error) {
+      if (attempt >= 3 || !isTransientFetchError(error)) {
+        throw enrichGitHubNetworkError(error, "GitHub REST");
+      }
+
+      await delay(600 * attempt);
+    }
+  }
+
+  throw new Error("GitHub REST 请求失败");
+}
+
+function isTransientHttpStatus(status: number): boolean {
+  return status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
 }
 
 /** GitHub REST 分页通过 Link header 暴露下一页关系 */

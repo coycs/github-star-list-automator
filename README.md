@@ -17,6 +17,7 @@ AI 只负责生成分类文件和现有收藏项目的归类结果，不会创�
 - Node.js 20+
 - PowerShell 7+
 - GitHub token
+- Electron 桌面端运行依赖随 `pnpm install` 安装
 
 GraphQL 读取和写入 Star Lists 需要 GitHub token。请使用经典 token：
 
@@ -72,6 +73,37 @@ pnpm apply
 ```powershell
 pnpm apply --yes
 ```
+
+## 桌面应用
+
+启动 Electron 桌面端：
+
+```powershell
+pnpm electron
+```
+
+首次启动会下载 Electron binary。启动脚本默认使用 `https://npmmirror.com/mirrors/electron/` 作为下载镜像；如需自定义镜像，可先设置：
+
+```powershell
+$env:ELECTRON_MIRROR="https://你的镜像地址/"
+pnpm electron:install
+pnpm electron
+```
+
+桌面端和 CLI 共用同一套 `src/appWorkflow.ts` 流程，默认读取和写入当前项目下的 `.env` 与 `data/` 过程文件。
+
+桌面端包含：
+
+- 配置本地 `.env`。
+- 拉取收藏仓库。
+- 预览两阶段分类提示词。
+- 生成 AI 分类。
+- 生成分类时实时显示阶段进度，并可终止当前任务；终止后不会写入半成品分类文件。
+- 生成复核计划。
+- 试运行 GraphQL 写入。
+- 显式确认后真实写入 GitHub Lists。
+
+Renderer 只通过 preload 暴露的 IPC 调用主进程，不直接读取 token、访问文件系统或调用 GitHub。
 
 ## 数据拉取
 
@@ -231,4 +263,5 @@ pnpm plan
 ```powershell
 pnpm typecheck
 pnpm test
+pnpm run build
 ```

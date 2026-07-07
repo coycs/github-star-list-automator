@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GitHub Star List Automator</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <div>
+          <h1>GitHub Star List Automator</h1>
+          <p>收藏仓库分类、复核计划、GraphQL 写入</p>
+        </div>
+        <div class="status-pill">
+          <span class="status-dot"></span>
+          <span id="busy-label">空闲</span>
+        </div>
+        <button id="cancel-task" class="danger" type="button" disabled>终止任务</button>
+      </header>
+
+      <section class="metric-grid" aria-label="本地状态">
+        <article class="metric-card">
+          <span class="metric-label">收藏仓库</span>
+          <strong id="stars-count">未生成</strong>
+        </article>
+        <article class="metric-card">
+          <span class="metric-label">分类</span>
+          <strong id="taxonomy-count">未生成</strong>
+        </article>
+        <article class="metric-card">
+          <span class="metric-label">计划分配</span>
+          <strong id="plan-count">未生成</strong>
+        </article>
+        <article class="metric-card">
+          <span class="metric-label">提示词</span>
+          <strong id="prompt-state">未生成</strong>
+        </article>
+      </section>
+
+      <section class="workspace-grid">
+        <form id="settings-form" class="panel settings-panel">
+          <div class="panel-heading">
+            <h2>配置</h2>
+            <button type="submit">保存配置</button>
+          </div>
+
+          <div class="field-grid">
+            <label>
+              <span>GitHub Token</span>
+              <input id="github-token" type="password" autocomplete="off" />
+            </label>
+            <label>
+              <span>GitHub 用户名</span>
+              <input id="github-username" type="text" autocomplete="off" />
+            </label>
+            <label>
+              <span>AI API Key</span>
+              <input id="ai-api-key" type="password" autocomplete="off" />
+            </label>
+            <label>
+              <span>AI API Base</span>
+              <input id="ai-api-base" type="text" autocomplete="off" />
+            </label>
+            <label>
+              <span>AI Model</span>
+              <input id="ai-model" type="text" autocomplete="off" />
+            </label>
+            <label>
+              <span>分类数量</span>
+              <input id="ai-category-count-limit" type="text" autocomplete="off" />
+            </label>
+            <label>
+              <span>样本数覆盖</span>
+              <input id="ai-taxonomy-sample-size" type="number" min="1" />
+            </label>
+            <label>
+              <span>批大小覆盖</span>
+              <input id="ai-taxonomy-batch-size" type="number" min="1" />
+            </label>
+            <label>
+              <span>Codex API Key</span>
+              <input id="codex-api-key" type="password" autocomplete="off" />
+            </label>
+            <label>
+              <span>Codex Base URL</span>
+              <input id="codex-base-url" type="text" autocomplete="off" />
+            </label>
+          </div>
+        </form>
+
+        <section class="panel workflow-panel">
+          <div class="panel-heading">
+            <h2>流程</h2>
+            <button type="button" data-action="refresh">刷新状态</button>
+          </div>
+
+          <div class="provider-row">
+            <label for="provider">分类服务</label>
+            <select id="provider">
+              <option value="codex-sdk">codex-sdk</option>
+              <option value="api">api</option>
+            </select>
+          </div>
+
+          <div class="action-grid">
+            <button type="button" data-action="fetch-stars">拉取收藏</button>
+            <button type="button" data-action="taxonomy-prompt">预览提示词</button>
+            <button type="button" data-action="generate-taxonomy">生成分类</button>
+            <button type="button" data-action="make-plan">生成计划</button>
+            <button type="button" data-action="preview-apply">试运行</button>
+            <button class="danger" type="button" data-action="apply-plan">真实写入</button>
+          </div>
+
+          <dl class="state-list">
+            <div>
+              <dt>GitHub</dt>
+              <dd id="github-state">未配置</dd>
+            </div>
+            <div>
+              <dt>AI</dt>
+              <dd id="ai-state">未配置</dd>
+            </div>
+            <div>
+              <dt>分类数量</dt>
+              <dd id="category-limit">1-20</dd>
+            </div>
+            <div>
+              <dt>样本 / 批</dt>
+              <dd id="batch-state">自动 / 自动</dd>
+            </div>
+          </dl>
+        </section>
+      </section>
+
+      <section class="details-grid">
+        <section class="panel files-panel">
+          <div class="panel-heading">
+            <h2>文件</h2>
+          </div>
+          <dl class="file-list">
+            <div>
+              <dt>stars</dt>
+              <dd id="stars-path"></dd>
+            </div>
+            <div>
+              <dt>taxonomy</dt>
+              <dd id="taxonomy-path"></dd>
+            </div>
+            <div>
+              <dt>plan</dt>
+              <dd id="plan-path"></dd>
+            </div>
+            <div>
+              <dt>prompt</dt>
+              <dd id="prompt-path"></dd>
+            </div>
+          </dl>
+        </section>
+
+        <section class="panel log-panel">
+          <div class="panel-heading">
+            <h2>日志</h2>
+          </div>
+          <div id="log-output" class="log-output" aria-live="polite"></div>
+        </section>
+      </section>
+    </main>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

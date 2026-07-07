@@ -6,6 +6,7 @@ import type {
   Plan,
   StarredRepo
 } from "./types.js";
+import { delay, enrichGitHubNetworkError, isTransientFetchError } from "./network.js";
 
 const graphqlEndpoint = "https://api.github.com/graphql";
 
@@ -13,6 +14,7 @@ const graphqlEndpoint = "https://api.github.com/graphql";
 export interface GitHubGraphqlOptions {
   token: string;
   endpoint?: string;
+  retryTransient?: boolean;
 }
 
 /** GraphQL 收藏拉取配置，username 为空时读取认证用户 */
@@ -33,16 +35,36 @@ interface GraphqlResponse<T> {
 export class GitHubGraphQLClient {
   private readonly token: string;
   private readonly endpoint: string;
+  private readonly retryTransient: boolean;
 
   constructor(options: GitHubGraphqlOptions) {
     this.token = options.token;
     this.endpoint = options.endpoint ?? graphqlEndpoint;
+    this.retryTransient = options.retryTransient ?? false;
   }
 
   /** 发送 GraphQL 请求并统一处理 HTTP 错误、GraphQL errors 和空 data */
   async request<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
+    const maxAttempts = this.retryTransient ? 3 : 1;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        return await this.requestOnce<T>(query, variables);
+      } catch (error) {
+        if (attempt >= maxAttempts || !isTransientFetchError(error)) {
+          throw enrichGitHubNetworkError(error, "GitHub GraphQL");
+        }
+
+        await delay(600 * attempt);
+      }
+    }
+
+    throw new Error("GitHub GraphQL 请求失败");
+  }
+
+  private async requestOnce<T>(query: string, variables: Record<string, unknown>): Promise<T> {
     const response = await fetch(this.endpoint, {
       method: "POST",
+      signal: AbortSignal.timeout(90_000),
       headers: {
         Authorization: `Bearer ${this.token}`,
         "Content-Type": "application/json",
@@ -79,7 +101,7 @@ export class GitHubGraphQLClient {
 
 /** 通过 GraphQL 拉取收藏仓库，可拿到 REST 路径缺失的 node id */
 export async function fetchStarredReposGraphql(options: FetchStarredReposGraphqlOptions): Promise<StarredRepo[]> {
-  const client = new GitHubGraphQLClient(options);
+  const client = new GitHubGraphQLClient({ ...options, retryTransient: true });
   const repos: StarredRepo[] = [];
   let cursor: string | null = null;
 
@@ -117,7 +139,7 @@ export async function fetchStarredReposGraphql(options: FetchStarredReposGraphql
 
 /** 读取当前用户所有 Star Lists 及其中仓库，用于 dry-run 和真实写入前比对 */
 export async function fetchViewerLists(token: string): Promise<GitHubUserList[]> {
-  const client = new GitHubGraphQLClient({ token });
+  const client = new GitHubGraphQLClient({ token, retryTransient: true });
   const lists: GitHubUserList[] = [];
   let cursor: string | null = null;
 
@@ -187,7 +209,8 @@ export async function deleteUserList(token: string, listId: string): Promise<voi
   const client = new GitHubGraphQLClient({ token });
   await client.request<DeleteUserListResponse>(deleteUserListMutation, {
     input: {
-      listId
+      listId,
+      clientMutationId: `delete-${listId}`
     }
   });
 }
@@ -524,12 +547,10 @@ const createUserListMutation = `
   }
 `;
 
-const deleteUserListMutation = `
+export const deleteUserListMutation = `
   mutation DeleteUserList($input: DeleteUserListInput!) {
     deleteUserList(input: $input) {
-      user {
-        id
-      }
+      clientMutationId
     }
   }
 `;
@@ -660,9 +681,7 @@ interface CreateUserListResponse {
 
 interface DeleteUserListResponse {
   deleteUserList: {
-    user: {
-      id: string;
-    };
+    clientMutationId: string | null;
   };
 }
 

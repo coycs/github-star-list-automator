@@ -11,6 +11,9 @@ export interface AiTaxonomyOptions {
   provider?: TaxonomyProvider;
   categoryCountLimit?: CategoryCountLimit;
   generationTuning?: TaxonomyGenerationTuning;
+  onProgress?: (message: string) => void;
+  /** Electron 终止任务会传入这个信号，生成流程必须在写文件前停止 */
+  signal?: AbortSignal;
   codexApiKey?: string;
   codexBaseUrl?: string;
 }
@@ -48,11 +51,13 @@ export interface TaxonomyAssignmentPromptPayload {
   repositories: PromptRepo[];
 }
 
+/** 阶段 1 只生成 List 边界，不携带仓库归属 */
 export interface CategoryDefinition {
   listName: string;
   description: string;
 }
 
+/** 发给模型的仓库摘要，id 是批量归类阶段的短引用 */
 export interface PromptRepo {
   id: string;
   fullName: string;
@@ -61,6 +66,7 @@ export interface PromptRepo {
   topics: string;
 }
 
+/** 阶段 2 模型只返回短 id 和目标分类名，fullName 由本地映射还原 */
 export interface TaxonomyAssignment {
   id: string;
   listName: string;
@@ -106,6 +112,7 @@ const userTaxonomyPreference = [
 
 /** 根据 provider 分发到 API 或 Codex SDK 实现 */
 export async function generateTaxonomy(repos: StarredRepo[], options: AiTaxonomyOptions): Promise<Taxonomy> {
+  throwIfAborted(options.signal);
   return (options.provider ?? "api") === "codex-sdk" ? generateCodexSdkTaxonomy(repos, options) : generateApiTaxonomy(repos, options);
 }
 
@@ -124,7 +131,8 @@ export async function generateApiTaxonomy(repos: StarredRepo[], options: AiTaxon
 
 /** 通过本机 Codex SDK 分阶段生成分类，适合复用本地 Codex 认证 */
 export async function generateCodexSdkTaxonomy(repos: StarredRepo[], options: AiTaxonomyOptions): Promise<Taxonomy> {
-  logProgress("codex-sdk：正在加载 SDK");
+  throwIfAborted(options.signal);
+  logProgress(options, "codex-sdk：正在加载 SDK");
   const sdk = await importOptionalCodexSdk();
 
   const codex = new sdk.Codex({
@@ -133,7 +141,7 @@ export async function generateCodexSdkTaxonomy(repos: StarredRepo[], options: Ai
     env: sanitizedAgentEnv()
   });
 
-  return generateStagedTaxonomy(repos, options, "codex-sdk", (request) => requestCodexJson(request, codex, options.model));
+  return generateStagedTaxonomy(repos, options, "codex-sdk", (request) => requestCodexJson(request, codex, options.model, options));
 }
 
 /** 构造分类定义提示词载荷，只取代表性样本，让模型先稳定设计 List 边界 */
@@ -482,6 +490,7 @@ async function generateStagedTaxonomy(
   providerLabel: TaxonomyProvider,
   requestJson: TaxonomyJsonRequester
 ): Promise<Taxonomy> {
+  throwIfAborted(options.signal);
   const categoryLimit = options.categoryCountLimit ?? defaultCategoryCountLimit;
   const sortedRepos = sortReposForPrompt(repos);
   const tuning = options.generationTuning ?? resolveTaxonomyGenerationTuning(sortedRepos.length);
@@ -492,6 +501,7 @@ async function generateStagedTaxonomy(
 
   const definitionPayload = buildTaxonomyDefinitionPromptPayload(sortedRepos, categoryLimit, tuning.sampleSize);
   const definitionPrompt = formatTaxonomyDefinitionPrompt(definitionPayload);
+  throwIfAborted(options.signal);
   const definitions = normalizeTaxonomyDefinitions(
     await requestJson({
       label: `分类定义，样本 ${definitionPayload.sampleCount}/${definitionPayload.repoCount}`,
@@ -500,12 +510,13 @@ async function generateStagedTaxonomy(
     }),
     categoryLimit
   );
-  logProgress(`${providerLabel}：已生成 ${definitions.length} 个分类定义`);
+  logProgress(options, `${providerLabel}：已生成 ${definitions.length} 个分类定义`);
 
   const indexedRepos = toPromptRepos(sortedRepos, 1);
   const batches = chunkArray(indexedRepos, tuning.batchSize);
   const assignments: TaxonomyAssignment[] = [];
   for (let index = 0; index < batches.length; index += 1) {
+    throwIfAborted(options.signal);
     const batch = batches[index];
     const assignmentPrompt = formatTaxonomyAssignmentPrompt(buildTaxonomyAssignmentPromptPayload(batch, definitions, index + 1, batches.length));
     const batchAssignments = normalizeTaxonomyAssignments(
@@ -518,30 +529,38 @@ async function generateStagedTaxonomy(
       definitions
     );
     assignments.push(...batchAssignments);
+    logProgress(options, `${providerLabel}：已完成第 ${index + 1}/${batches.length} 批归类，累计 ${assignments.length}/${indexedRepos.length} 个仓库`);
   }
 
+  throwIfAborted(options.signal);
+  logProgress(options, `${providerLabel}：正在合并 ${assignments.length} 个仓库归类结果`);
   return mergeTaxonomyAssignments(definitions, indexedRepos, assignments, categoryLimit);
 }
 
 async function requestApiJson(request: TaxonomyModelRequest, options: AiTaxonomyOptions): Promise<unknown> {
-  logProgress(`api：正在生成${request.label}（提示词 ${request.prompt.length} 个字符）`);
-  const response = await fetch(`${normalizeBaseUrl(options.baseUrl)}/chat/completions`, {
-    method: "POST",
-    signal: timeoutSignal(),
-    headers: {
-      Authorization: `Bearer ${options.apiKey}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      model: options.model,
-      temperature: 0.2,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: systemPrompt() },
-        { role: "user", content: request.prompt }
-      ]
-    })
-  });
+  logProgress(options, `api：正在生成${request.label}（提示词 ${request.prompt.length} 个字符）`);
+  let response: Response;
+  try {
+    response = await fetch(`${normalizeBaseUrl(options.baseUrl)}/chat/completions`, {
+      method: "POST",
+      signal: combineAbortSignals(timeoutSignal(), options.signal),
+      headers: {
+        Authorization: `Bearer ${options.apiKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: options.model,
+        temperature: 0.2,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: systemPrompt() },
+          { role: "user", content: request.prompt }
+        ]
+      })
+    });
+  } catch (error) {
+    throw normalizeAbortError(error, options.signal);
+  }
 
   const body = await response.text();
   if (!response.ok) {
@@ -554,14 +573,20 @@ async function requestApiJson(request: TaxonomyModelRequest, options: AiTaxonomy
     throw new Error("AI 分类响应没有包含消息内容");
   }
 
-  logProgress(`api：已收到${request.label}响应`);
+  logProgress(options, `api：已收到${request.label}响应`);
   return parseJsonObject(content);
 }
 
-async function requestCodexJson(request: TaxonomyModelRequest, codex: import("@openai/codex-sdk").Codex, model: string | undefined): Promise<unknown> {
-  logProgress(`codex-sdk：正在生成${request.label}（提示词 ${request.prompt.length} 个字符）`);
+async function requestCodexJson(
+  request: TaxonomyModelRequest,
+  codex: import("@openai/codex-sdk").Codex,
+  model: string | undefined,
+  options: AiTaxonomyOptions
+): Promise<unknown> {
+  logProgress(options, `codex-sdk：正在生成${request.label}（提示词 ${request.prompt.length} 个字符）`);
   const abortController = new AbortController();
   const timeout = createAbortTimeout(abortController);
+  const signal = combineAbortSignals(abortController.signal, options.signal);
   const thread = codex.startThread({
     model,
     sandboxMode: "read-only",
@@ -576,14 +601,15 @@ async function requestCodexJson(request: TaxonomyModelRequest, codex: import("@o
   try {
     const streamed = await thread.runStreamed(request.prompt, {
       outputSchema: request.schema,
-      signal: abortController.signal
+      signal
     });
 
     try {
       for await (const event of streamed.events) {
+        throwIfAborted(options.signal);
         if (event.type === "item.completed" && event.item.type === "agent_message") {
           finalResponse = event.item.text;
-          logProgress(`codex-sdk：已收到${request.label}最终消息`);
+          logProgress(options, `codex-sdk：已收到${request.label}最终消息`);
           break;
         } else if (event.type === "turn.failed") {
           throw new Error(`Codex SDK 分类生成失败：${event.error.message}`);
@@ -596,14 +622,18 @@ async function requestCodexJson(request: TaxonomyModelRequest, codex: import("@o
         throw error;
       }
     }
+  } catch (error) {
+    throw normalizeAbortError(error, options.signal, abortController.signal);
   } finally {
     clearTimeout(timeout);
   }
 
   if (!finalResponse) {
+    throwIfAborted(options.signal);
     throw new Error("Codex SDK 没有返回最终响应");
   }
 
+  throwIfAborted(options.signal);
   return parseJsonObject(finalResponse);
 }
 
@@ -823,12 +853,61 @@ function isAbortError(error: unknown): boolean {
   return error instanceof Error && (error.name === "AbortError" || /aborted/i.test(error.message));
 }
 
+/** 所有长流程入口都调用这个检查，确保用户终止后不继续批次归类或写文件 */
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) {
+    throw new Error("任务已终止");
+  }
+}
+
+/** 区分用户主动终止和内部超时，避免桌面端把两类失败都显示成 AbortError */
+function normalizeAbortError(error: unknown, userSignal: AbortSignal | undefined, timeoutSignalValue?: AbortSignal): Error {
+  if (userSignal?.aborted) {
+    return new Error("任务已终止");
+  }
+
+  if (timeoutSignalValue?.aborted || isAbortError(error)) {
+    return new Error("分类生成超过 600s 后超时");
+  }
+
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+/** API fetch 和 Codex SDK 同时需要响应用户终止与 600 秒超时 */
+function combineAbortSignals(...signals: Array<AbortSignal | undefined>): AbortSignal {
+  const activeSignals = signals.filter((signal): signal is AbortSignal => Boolean(signal));
+  if (activeSignals.length === 0) {
+    return new AbortController().signal;
+  }
+
+  if (activeSignals.length === 1) {
+    return activeSignals[0];
+  }
+
+  const controller = new AbortController();
+  const abort = (): void => {
+    controller.abort(new Error("任务已终止"));
+  };
+
+  for (const signal of activeSignals) {
+    if (signal.aborted) {
+      abort();
+      break;
+    }
+
+    signal.addEventListener("abort", abort, { once: true });
+  }
+
+  return controller.signal;
+}
+
 function tsvCell(value: string): string {
   return value.replaceAll(/\s+/g, " ").trim();
 }
 
 /** 分类生成通常会运行较久，统一用 stderr 输出进度避免污染 JSON 文件 */
-function logProgress(message: string): void {
+function logProgress(options: AiTaxonomyOptions, message: string): void {
+  options.onProgress?.(message);
   console.error(`[taxonomy] ${message}`);
 }
 

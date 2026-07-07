@@ -22,6 +22,7 @@ AI 只负责生成分类文件和仓库归类，不应直接创建、删除或�
 - TypeScript ESM
 - pnpm
 - Commander CLI
+- Electron 桌面端
 - Node 内置 `node:test`
 - PowerShell 7+
 
@@ -32,6 +33,7 @@ pnpm install
 pnpm typecheck
 pnpm test
 pnpm run build
+pnpm electron
 pnpm run fetch
 pnpm taxonomy:prompt
 pnpm taxonomy:generate --provider codex-sdk
@@ -77,7 +79,10 @@ pnpm apply --yes
 
 - 保持 TypeScript 严格、直接、可读。
 - 优先复用现有模块边界：
-  - `src/cli.ts`：命令行入口、参数解析、流程编排。
+  - `src/appWorkflow.ts`：CLI 和 Electron 共用的业务流程编排。
+  - `src/cli.ts`：命令行入口和参数解析，业务流程应委托给 `src/appWorkflow.ts`。
+  - `src/electron/`：Electron 主进程和 preload 安全桥。
+  - `src/renderer/`：桌面端界面，不直接访问 token、文件系统或 GitHub。
   - `src/aiTaxonomy.ts`：AI 提示词、结构约束、分类响应解析和校验。
   - `src/classifier.ts`：把分类文件转为计划。
   - `src/githubGraphql.ts`：GitHub GraphQL 读取和写入。
@@ -87,6 +92,8 @@ pnpm apply --yes
 - 处理结构化数据时使用 JSON/对象逻辑，不要用脆弱字符串替换。
 - 修改 CLI 输出时保持简洁，便于在 PowerShell 里阅读。
 - CLI 保持极简，只维护固定文件路径和固定环境变量流程；除 `taxonomy:generate --provider` 与 `apply --yes` 外，不新增命令参数。
+- Electron 主进程只能通过 `src/appWorkflow.ts` 调用业务能力；Renderer 只能通过 preload 暴露的 IPC 调用主进程。
+- 桌面端配置保存到本地 `.env`，不得把 token、API key 或私有 endpoint 写入代码、测试、文档或提交信息。
 - 所有面向用户或维护者的说明、注释、日志、错误信息和测试标题使用中文。
 - 代码中的中文字符串结尾不要添加句号。
 

@@ -1,0 +1,301 @@
+:root {
+  color-scheme: light;
+  font-family:
+    Inter, "Segoe UI", "Microsoft YaHei", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  background: #f7f8fa;
+  color: #1f2933;
+  line-height: 1.4;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 960px;
+  min-height: 100vh;
+  background:
+    linear-gradient(180deg, rgba(235, 240, 246, 0.9), rgba(247, 248, 250, 0.2) 240px),
+    #f7f8fa;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button {
+  min-height: 36px;
+  border: 1px solid #b9c3cf;
+  border-radius: 6px;
+  padding: 0 14px;
+  background: #ffffff;
+  color: #1f2933;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  border-color: #5f7f9f;
+  background: #f2f6fa;
+}
+
+button:disabled,
+input:disabled,
+select:disabled {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+
+button.danger {
+  border-color: #b94d5c;
+  background: #b94d5c;
+  color: #ffffff;
+}
+
+button.danger:hover:not(:disabled) {
+  background: #a63e4c;
+}
+
+input,
+select {
+  width: 100%;
+  min-height: 36px;
+  border: 1px solid #c8d0d8;
+  border-radius: 6px;
+  padding: 7px 10px;
+  background: #ffffff;
+  color: #1f2933;
+}
+
+input:focus,
+select:focus,
+button:focus-visible {
+  outline: 2px solid #5287b7;
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+p,
+dl {
+  margin: 0;
+}
+
+.app-shell {
+  width: min(1440px, 100%);
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 20px;
+}
+
+.topbar h1 {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.topbar p {
+  margin-top: 5px;
+  color: #5d6b78;
+  font-size: 14px;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 110px;
+  justify-content: center;
+  border: 1px solid #c9d3dd;
+  border-radius: 999px;
+  padding: 7px 12px;
+  background: #ffffff;
+  color: #475563;
+  font-size: 14px;
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #5f9d74;
+}
+
+.status-pill:has(.is-busy) .status-dot {
+  background: #b88a36;
+}
+
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.metric-card,
+.panel {
+  border: 1px solid #d7dee6;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.metric-card {
+  min-height: 86px;
+  padding: 16px;
+}
+
+.metric-label {
+  display: block;
+  color: #667482;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+
+.metric-card strong {
+  display: block;
+  color: #17212b;
+  font-size: 26px;
+  line-height: 1.15;
+  letter-spacing: 0;
+}
+
+.workspace-grid {
+  display: grid;
+  grid-template-columns: minmax(520px, 1.35fr) minmax(360px, 0.85fr);
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.details-grid {
+  display: grid;
+  grid-template-columns: minmax(420px, 0.9fr) minmax(520px, 1.1fr);
+  gap: 16px;
+}
+
+.panel {
+  padding: 16px;
+}
+
+.panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.panel-heading h2 {
+  color: #1c2733;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+label span,
+.provider-row label {
+  display: block;
+  color: #5c6b78;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 5px;
+}
+
+.provider-row {
+  display: grid;
+  grid-template-columns: 90px 1fr;
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.state-list,
+.file-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.state-list div,
+.file-list div {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+}
+
+.state-list dt,
+.file-list dt {
+  color: #697784;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.state-list dd,
+.file-list dd {
+  min-width: 0;
+  color: #24313d;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.files-panel,
+.log-panel {
+  min-height: 260px;
+}
+
+.log-output {
+  height: 220px;
+  overflow: auto;
+  border: 1px solid #d7dee6;
+  border-radius: 6px;
+  padding: 10px;
+  background: #101820;
+  color: #d8e4ee;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+@media (max-width: 1080px) {
+  body {
+    min-width: 0;
+  }
+
+  .app-shell {
+    padding: 18px;
+  }
+
+  .metric-grid,
+  .workspace-grid,
+  .details-grid,
+  .field-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .topbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
