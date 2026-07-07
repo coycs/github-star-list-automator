@@ -7,25 +7,25 @@ const taxonomy: Taxonomy = {
   categories: [
     {
       listName: "AI / LLM / Agent",
-      description: "LLM 应用、Agent、RAG 和模型调用相关项目。",
+      description: "LLM 应用、Agent、RAG 和模型调用相关项目",
       repos: ["owner/demo"]
     },
     {
       listName: "Review",
-      description: "AI 未明确归类、信息不足或需要手动复核的仓库。",
+      description: "AI 未明确归类、信息不足或需要手动复核的仓库",
       repos: []
     }
   ]
 };
 
-test("classifies repositories by AI-generated repo assignments", () => {
-  const result = classifyRepo(repo({ full_name: "owner/demo", topics: ["llm"], description: "RAG agent framework" }), taxonomy);
+test("根据 AI 生成的仓库分配进行分类", () => {
+  const result = classifyRepo(repo({ full_name: "owner/demo", topics: ["llm"], description: "RAG agent 框架" }), taxonomy);
 
   assert.equal(result.categoryId, "ai-llm-agent");
   assert.deepEqual(result.flags, []);
 });
 
-test("puts repositories missing from taxonomy repos into review", () => {
+test("把未出现在分类文件 repos 中的仓库放入 Review", () => {
   const result = classifyRepo(repo({ full_name: "owner/unknown", archived: true }), taxonomy);
 
   assert.equal(result.categoryId, "review");

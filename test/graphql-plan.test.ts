@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { planGraphqlListUpdates } from "../src/githubGraphql.js";
 import type { GitHubUserList, Plan } from "../src/types.js";
 
-test("plans GraphQL updates by replacing existing list memberships", () => {
+test("通过替换现有 List 归属来规划 GraphQL 更新", () => {
   const updates = planGraphqlListUpdates(plan(), lists());
 
   assert.equal(updates.length, 1);
@@ -12,7 +12,7 @@ test("plans GraphQL updates by replacing existing list memberships", () => {
   assert.deepEqual(updates[0].desiredListIds, ["LIST_AI"]);
 });
 
-test("cleans extra list memberships when the repository is already in the target list", () => {
+test("仓库已在目标 List 时清理多余 List 归属", () => {
   const updates = planGraphqlListUpdates(plan(), [
     ...lists(),
     {
@@ -31,7 +31,7 @@ test("cleans extra list memberships when the repository is already in the target
   assert.deepEqual(updates[0].desiredListIds, ["LIST_AI"]);
 });
 
-test("skips repositories that are only in the target list", () => {
+test("跳过只在目标 List 中的仓库", () => {
   const updates = planGraphqlListUpdates(plan(), [
     {
       id: "LIST_AI",
@@ -51,7 +51,7 @@ function lists(): GitHubUserList[] {
   return [
     {
       id: "LIST_EXISTING",
-      name: "Existing",
+      name: "现有分类",
       description: null,
       isPrivate: false,
       slug: "existing",

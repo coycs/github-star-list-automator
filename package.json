@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.30.3",
-  "description": "Plan and automate GitHub Star Lists with GitHub GraphQL and AI-assisted taxonomy generation.",
+  "description": "用 AI 整理 GitHub 收藏项目，生成可复核分类计划，并通过 GitHub GraphQL 写入 Star Lists",
   "bin": {
     "star-lists": "./dist/src/cli.js"
   },
@@ -16,7 +16,6 @@
     "taxonomy:generate": "tsx src/cli.ts ai-taxonomy",
     "taxonomy:prompt": "tsx src/cli.ts taxonomy-prompt",
     "apply": "tsx src/cli.ts graphql-apply",
-    "clean": "tsx src/cli.ts clean-files",
     "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {

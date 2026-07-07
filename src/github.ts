@@ -1,13 +1,14 @@
 import type { StarredRepo } from "./types.js";
 
+/** REST 收藏拉取参数，主要用于无 token 的公开用户兜底路径 */
 export interface FetchStarsOptions {
   token?: string;
   username?: string;
-  maxPages?: number;
 }
 
 const githubApi = "https://api.github.com";
 
+/** 通过 REST 拉取收藏仓库，响应会统一归一化成 StarredRepo */
 export async function fetchStarredRepos(options: FetchStarsOptions): Promise<StarredRepo[]> {
   const basePath = options.username
     ? `/users/${encodeURIComponent(options.username)}/starred`
@@ -17,10 +18,7 @@ export async function fetchStarredRepos(options: FetchStarsOptions): Promise<Sta
   let page = 1;
 
   while (true) {
-    if (options.maxPages && page > options.maxPages) {
-      break;
-    }
-
+    // REST 每页最多 100 个，依赖 Link header 判断是否继续翻页
     const url = new URL(`${githubApi}${basePath}`);
     url.searchParams.set("per_page", "100");
     url.searchParams.set("page", String(page));
@@ -37,7 +35,7 @@ export async function fetchStarredRepos(options: FetchStarsOptions): Promise<Sta
 
     if (!response.ok) {
       const body = await response.text();
-      throw new Error(`GitHub API failed: ${response.status} ${response.statusText}\n${body}`);
+      throw new Error(`GitHub API 请求失败：${response.status} ${response.statusText}\n${body}`);
     }
 
     const pageItems = (await response.json()) as unknown[];
@@ -58,10 +56,12 @@ export async function fetchStarredRepos(options: FetchStarsOptions): Promise<Sta
   return repos;
 }
 
+/** GitHub REST 分页通过 Link header 暴露下一页关系 */
 function hasNextPage(linkHeader: string | null): boolean {
   return Boolean(linkHeader && /rel="next"/.test(linkHeader));
 }
 
+/** REST 可能返回 starred_at 包裹结构，也可能返回裸 repo，这里统一兼容 */
 function normalizeStarItem(item: unknown): StarredRepo {
   const starItem = item as { starred_at?: string | null; repo?: Record<string, unknown> };
   const repo = (starItem.repo ?? item) as Record<string, unknown>;
@@ -99,6 +99,7 @@ function normalizeStarItem(item: unknown): StarredRepo {
   };
 }
 
+/** 空字符串在项目内按缺失值处理，避免 prompt 出现无意义空字段 */
 function nullableString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }

@@ -9,23 +9,18 @@ import type {
 
 const graphqlEndpoint = "https://api.github.com/graphql";
 
+/** GraphQL 客户端基础配置，默认指向 GitHub 官方端点 */
 export interface GitHubGraphqlOptions {
   token: string;
   endpoint?: string;
 }
 
+/** GraphQL 收藏拉取配置，username 为空时读取认证用户 */
 export interface FetchStarredReposGraphqlOptions extends GitHubGraphqlOptions {
   username?: string;
-  maxPages?: number;
 }
 
-export interface PlanGraphqlUpdatesOptions {
-  limit?: number;
-  only?: string;
-  startFrom?: string;
-  skipFlagged?: boolean;
-}
-
+/** GitHub GraphQL 标准响应形状，errors 和 data 需要分别处理 */
 interface GraphqlResponse<T> {
   data?: T;
   errors?: Array<{
@@ -44,6 +39,7 @@ export class GitHubGraphQLClient {
     this.endpoint = options.endpoint ?? graphqlEndpoint;
   }
 
+  /** 发送 GraphQL 请求并统一处理 HTTP 错误、GraphQL errors 和空 data */
   async request<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
     const response = await fetch(this.endpoint, {
       method: "POST",
@@ -58,40 +54,37 @@ export class GitHubGraphQLClient {
 
     const body = await response.text();
     if (!response.ok) {
-      throw new Error(`GitHub GraphQL failed: ${response.status} ${response.statusText}\n${body}`);
+      throw new Error(`GitHub GraphQL 请求失败：${response.status} ${response.statusText}\n${body}`);
     }
 
     const payload = JSON.parse(body) as GraphqlResponse<T>;
     if (payload.errors?.length) {
       const details = payload.errors
         .map((error) => {
-          const path = error.path?.length ? ` at ${error.path.join(".")}` : "";
+          const path = error.path?.length ? `，路径 ${error.path.join(".")}` : "";
           const type = error.type ? ` [${error.type}]` : "";
           return `${error.message}${type}${path}`;
         })
         .join("\n");
-      throw new Error(`GitHub GraphQL returned errors:\n${details}`);
+      throw new Error(`GitHub GraphQL 返回错误：\n${details}`);
     }
 
     if (!payload.data) {
-      throw new Error("GitHub GraphQL response did not include data.");
+      throw new Error("GitHub GraphQL 响应没有包含 data");
     }
 
     return payload.data;
   }
 }
 
+/** 通过 GraphQL 拉取收藏仓库，可拿到 REST 路径缺失的 node id */
 export async function fetchStarredReposGraphql(options: FetchStarredReposGraphqlOptions): Promise<StarredRepo[]> {
   const client = new GitHubGraphQLClient(options);
   const repos: StarredRepo[] = [];
   let cursor: string | null = null;
-  let page = 1;
 
   while (true) {
-    if (options.maxPages && page > options.maxPages) {
-      break;
-    }
-
+    // username 存在时读取指定用户，否则读取当前 token 对应的 viewer
     let connection: StarredRepositoryConnection | undefined;
     if (options.username) {
       const data: UserStarredResponse = await client.request<UserStarredResponse>(userStarredQuery, {
@@ -107,7 +100,7 @@ export async function fetchStarredReposGraphql(options: FetchStarredReposGraphql
     }
 
     if (!connection) {
-      throw new Error(`GitHub user not found or stars unavailable: ${options.username}`);
+      throw new Error(`找不到 GitHub 用户或无法读取收藏仓库：${options.username}`);
     }
 
     repos.push(...connection.edges.map(normalizeGraphqlStarEdge));
@@ -117,12 +110,12 @@ export async function fetchStarredReposGraphql(options: FetchStarredReposGraphql
     }
 
     cursor = connection.pageInfo.endCursor;
-    page += 1;
   }
 
   return repos;
 }
 
+/** 读取当前用户所有 Star Lists 及其中仓库，用于 dry-run 和真实写入前比对 */
 export async function fetchViewerLists(token: string): Promise<GitHubUserList[]> {
   const client = new GitHubGraphQLClient({ token });
   const lists: GitHubUserList[] = [];
@@ -138,6 +131,7 @@ export async function fetchViewerLists(token: string): Promise<GitHubUserList[]>
       }
 
       const items = normalizeListItems(node.items.nodes);
+      // List 内仓库也可能分页，必须继续拉取才能正确计算将被移除的旧归属
       if (node.items.pageInfo.hasNextPage) {
         items.push(...(await fetchRemainingListItems(client, node.id, node.items.pageInfo.endCursor)));
       }
@@ -163,6 +157,7 @@ export async function fetchViewerLists(token: string): Promise<GitHubUserList[]>
   return lists;
 }
 
+/** 创建 GitHub User List，当前 CLI 固定创建私有 List */
 export async function createUserList(
   token: string,
   input: { name: string; description?: string; isPrivate?: boolean }
@@ -187,6 +182,7 @@ export async function createUserList(
   };
 }
 
+/** 删除一个 GitHub User List，全量重建时逐个调用 */
 export async function deleteUserList(token: string, listId: string): Promise<void> {
   const client = new GitHubGraphQLClient({ token });
   await client.request<DeleteUserListResponse>(deleteUserListMutation, {
@@ -196,6 +192,7 @@ export async function deleteUserList(token: string, listId: string): Promise<voi
   });
 }
 
+/** 用 GitHub mutation 把某个仓库的 Lists 替换成目标列表 */
 export async function updateUserListsForItem(
   token: string,
   input: { itemId: string; listIds: string[] }
@@ -211,25 +208,26 @@ export async function updateUserListsForItem(
   return data.updateUserListsForItem.lists.map((list) => list.id);
 }
 
+/** 只在本地规划 GraphQL 更新，不产生远端副作用 */
 export function planGraphqlListUpdates(
   plan: Plan,
-  lists: GitHubUserList[],
-  options: PlanGraphqlUpdatesOptions = {}
+  lists: GitHubUserList[]
 ): GraphqlListUpdate[] {
   const listByName = new Map(lists.map((list) => [normalizeName(list.name), list]));
   const listById = new Map(lists.map((list) => [list.id, list]));
   const memberships = buildMembershipMap(lists);
 
-  return filterAssignments(plan.assignments, options).map((assignment) => {
+  return plan.assignments.map((assignment) => {
+    // 目标 List 缺失或仓库 node id 缺失时不写入，交给用户先修复数据
     const target = listByName.get(normalizeName(assignment.listName));
     const repoNodeId = assignment.repo.fullName && assignment.repo ? repoNodeIdFromAssignment(assignment) : null;
 
     if (!repoNodeId) {
-      return baseUpdate("missing-item-id", assignment, null, [], [], "Plan item does not include a repository node id.");
+      return baseUpdate("missing-item-id", assignment, null, [], [], "计划项没有包含仓库节点 id");
     }
 
     if (!target) {
-      return baseUpdate("missing-list", assignment, repoNodeId, [], [], "Target list does not exist.");
+      return baseUpdate("missing-list", assignment, repoNodeId, [], [], "目标 List 不存在");
     }
 
     const existingListIds = [...(memberships.get(repoNodeId) ?? new Set<string>())];
@@ -247,17 +245,6 @@ export function planGraphqlListUpdates(
       desiredListIds,
       desiredListNames: listNamesForIds(desiredListIds, listById)
     };
-  });
-}
-
-export function findMissingListDefinitions(plan: Plan, lists: GitHubUserList[], only?: string): Plan["listDefinitions"] {
-  const listNames = new Set(lists.map((list) => normalizeName(list.name)));
-  return plan.listDefinitions.filter((definition) => {
-    if (only && definition.categoryId !== only) {
-      return false;
-    }
-
-    return !listNames.has(normalizeName(definition.listName));
   });
 }
 
@@ -283,10 +270,12 @@ function baseUpdate(
   };
 }
 
+/** GitHub mutation 需要仓库 node id，REST 或脏数据可能缺失 */
 function repoNodeIdFromAssignment(assignment: Classification): string | null {
   return assignment.repo.nodeId || null;
 }
 
+/** 建立仓库 node id 到当前 List ids 的索引，用来计算替换前后差异 */
 function buildMembershipMap(lists: GitHubUserList[]): Map<string, Set<string>> {
   const memberships = new Map<string, Set<string>>();
 
@@ -301,10 +290,12 @@ function buildMembershipMap(lists: GitHubUserList[]): Map<string, Set<string>> {
   return memberships;
 }
 
+/** 输出时把 List id 反查成名称，名称缺失时保留 id 便于排查 */
 function listNamesForIds(ids: string[], listById: Map<string, GitHubUserList>): string[] {
   return ids.map((id) => listById.get(id)?.name ?? id);
 }
 
+/** GitHub 返回顺序不保证稳定，比较集合而不是数组顺序 */
 function sameIds(left: string[], right: string[]): boolean {
   if (left.length !== right.length) {
     return false;
@@ -314,37 +305,11 @@ function sameIds(left: string[], right: string[]): boolean {
   return left.every((id) => rightSet.has(id));
 }
 
-function filterAssignments(assignments: Classification[], options: PlanGraphqlUpdatesOptions): Classification[] {
-  let filtered = assignments.slice();
-
-  if (options.only) {
-    filtered = filtered.filter((assignment) => assignment.categoryId === options.only);
-  }
-
-  if (options.skipFlagged) {
-    filtered = filtered.filter((assignment) => assignment.flags.length === 0);
-  }
-
-  if (options.startFrom) {
-    const index = filtered.findIndex(
-      (assignment) => assignment.repo.fullName.toLowerCase() === options.startFrom?.toLowerCase()
-    );
-    if (index >= 0) {
-      filtered = filtered.slice(index);
-    }
-  }
-
-  if (options.limit) {
-    filtered = filtered.slice(0, options.limit);
-  }
-
-  return filtered;
-}
-
 function normalizeName(value: string): string {
   return value.trim().toLowerCase();
 }
 
+/** List items 分页兜底，确保大型 List 的归属信息完整 */
 async function fetchRemainingListItems(
   client: GitHubGraphQLClient,
   listId: string,
@@ -375,6 +340,7 @@ async function fetchRemainingListItems(
   return items;
 }
 
+/** GraphQL List items 可能混入非 Repository 节点，需要过滤 */
 function normalizeListItems(nodes: Array<GraphqlUserListItemNode | null> | null | undefined): GitHubUserListItem[] {
   return (nodes ?? [])
     .filter((node): node is GraphqlRepositoryNode => Boolean(node && node.__typename === "Repository"))
@@ -385,6 +351,7 @@ function normalizeListItems(nodes: Array<GraphqlUserListItemNode | null> | null 
     }));
 }
 
+/** 把 GraphQL repository edge 映射成项目内部统一的 StarredRepo */
 function normalizeGraphqlStarEdge(edge: GraphqlStarredRepositoryEdge): StarredRepo {
   const repo = edge.node;
 
@@ -421,6 +388,7 @@ function normalizeGraphqlStarEdge(edge: GraphqlStarredRepositoryEdge): StarredRe
   };
 }
 
+/** 收藏仓库查询字段片段，viewer 和 user 查询共用 */
 const starredSelection = `
   starredRepositories(first: 100, after: $after, orderBy: { field: STARRED_AT, direction: DESC }) {
     edges {

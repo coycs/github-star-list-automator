@@ -1,0 +1,56 @@
+# 更新日志
+
+本项目的所有重要变更都会记录在这里。
+
+格式参考 Keep a Changelog，版本号遵循语义化版本的意图。
+
+## [未发布]
+
+### 新增
+
+- 新增 `AI_CATEGORY_COUNT_LIMIT` 环境变量，用一个配置统一维护 AI 分类数量护栏，默认 `1-20`。
+- 新增通用 AI Agent 规范入口 `AGENTS.md`。
+- 新增项目更新日志 `CHANGELOG.md`。
+
+### 变更
+
+- CLI 简化为固定文件和固定环境变量流程，仅保留 `taxonomy:generate --provider` 与 `apply --yes` 两个必要参数。
+- 移除旧的增量 apply 模式、清理命令、小批量试跑参数、自定义输入输出路径参数、提示词直出参数、模型覆盖参数、超时参数和静默参数。
+- AI 分类不再固定要求生成 `6-10` 个分类，改为让 AI 根据收藏项目的主题密度自行判断分类数量。
+- 提示词、Codex SDK 输出结构约束、分类归一化校验和 CLI 提示词预览统一使用 `AI_CATEGORY_COUNT_LIMIT` 解析后的范围。
+- `taxonomy:generate` 和 `taxonomy:prompt` 会输出当前使用的分类数量护栏，方便确认配置是否生效。
+- README 同步说明 `AI_CATEGORY_COUNT_LIMIT`、AI 自主判断分类数量，以及更准确的命令示例。
+- 中文说明和注释统一不在句尾添加句号。
+- 面向用户和维护者的英文说明、日志、错误信息和测试标题改为中文。
+
+### 测试
+
+- 补充 AI 分类数量护栏、单分类允许、自定义范围、无效范围解析和结构约束范围测试。
+
+## [0.1.0] - 2026-07-07
+
+### 新增
+
+- 初始化 GitHub 收藏列表自动整理工具项目。
+- 支持通过 GitHub GraphQL 或 REST 拉取收藏仓库。
+- 支持通过 AI API 服务提供方生成 `data/taxonomy.ai.json`。
+- 支持通过 `@openai/codex-sdk` 使用本地 Codex agent 生成分类文件。
+- 支持预览分类提示词，并输出到 `data/taxonomy.prompt.txt`。
+- 支持把 AI 分类文件转换为可复核的 `data/plan.json`。
+- 支持通过 GitHub GraphQL User Lists API 创建、删除和更新 Star Lists。
+- 支持默认试运行，只有显式传入 `--yes` 才真实写入 GitHub。
+- 支持清理本地过程文件：收藏仓库、分类文件、计划和提示词。
+- 新增 TypeScript 类型检查和 Node 内置测试。
+
+### 变更
+
+- `apply` 默认改为全量重建当前 GitHub 用户下的 Star Lists：先删除现有 Lists，再创建新的私有 Lists 并写入仓库归属。
+
+### 安全
+
+- GitHub 写入默认保持试运行，降低误操作风险。
+- `.env`、本地生成数据和日志文件默认忽略提交。
+
+### 测试
+
+- 覆盖 AI 响应 JSON 解析、分类归一化、英文 listName 校验、提示词内容、分类计划生成和 GraphQL 更新计划。

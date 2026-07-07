@@ -1,16 +1,19 @@
 import type { CategoryConfig, Classification, Plan, StarredRepo, Taxonomy } from "./types.js";
 
+/** plan 内部使用的分类定义，额外带有由 listName 派生出的稳定 id */
 interface PlanCategory extends CategoryConfig {
   id: string;
 }
 
+/** AI 没有明确覆盖到的仓库统一落入 Review，避免静默丢失 */
 const unsortedCategory: PlanCategory = {
   id: "review",
   listName: "Review",
-  description: "AI 未明确归类、信息不足或需要手动复核的仓库。",
+  description: "AI 未明确归类、信息不足或需要手动复核的仓库",
   repos: []
 };
 
+/** 把原始收藏和 AI 分类合并成可复核、可写入的计划 */
 export function buildPlan(repos: StarredRepo[], taxonomy: Taxonomy): Plan {
   const assignments = repos.map((repo) => classifyRepo(repo, taxonomy));
   const byCategory: Record<string, number> = {};
@@ -20,6 +23,7 @@ export function buildPlan(repos: StarredRepo[], taxonomy: Taxonomy): Plan {
   }
 
   const definitions = planCategories(taxonomy);
+  // 只有真的有仓库落入 Review 时才补 Review 定义，避免生成空 List
   if (assignments.some((assignment) => assignment.categoryId === unsortedCategory.id) && !definitions.some((item) => item.id === unsortedCategory.id)) {
     definitions.push(unsortedCategory);
   }
@@ -43,6 +47,7 @@ export function buildPlan(repos: StarredRepo[], taxonomy: Taxonomy): Plan {
   };
 }
 
+/** 按 taxonomy.repos 精确匹配仓库，不再用关键词或语言二次猜分类 */
 export function classifyRepo(repo: StarredRepo, taxonomy: Taxonomy): Classification {
   const categories = planCategories(taxonomy);
   const selected = categories.find((category) =>
@@ -50,6 +55,7 @@ export function classifyRepo(repo: StarredRepo, taxonomy: Taxonomy): Classificat
   );
   const category = selected ?? findUnsortedCategory(categories);
   const flags = buildFlags(repo);
+  // not-in-taxonomy 是人工复核信号，说明 AI 输出没有覆盖这个仓库
   if (!selected) {
     flags.push("not-in-taxonomy");
   }
@@ -75,6 +81,7 @@ export function classifyRepo(repo: StarredRepo, taxonomy: Taxonomy): Classificat
   };
 }
 
+/** 把 GitHub List 名称转换成命令和计划里稳定可引用的 categoryId */
 export function categoryIdFromListName(listName: string): string {
   return (
     listName
@@ -85,6 +92,7 @@ export function categoryIdFromListName(listName: string): string {
   );
 }
 
+/** 清洗 AI 分类定义，跳过空名和重复名 */
 function planCategories(taxonomy: Taxonomy): PlanCategory[] {
   const names = new Set<string>();
   const categories: PlanCategory[] = [];
@@ -112,6 +120,7 @@ function findUnsortedCategory(categories: PlanCategory[]): PlanCategory {
   return categories.find((category) => normalizeListName(category.listName) === normalizeListName(unsortedCategory.listName)) ?? unsortedCategory;
 }
 
+/** 分类中的 repos 只做去重和去空，不做猜测补全 */
 function dedupeRepos(repos: string[]): string[] {
   return [...new Set(repos.map((repo) => repo.trim()).filter(Boolean))];
 }
@@ -124,6 +133,7 @@ function normalizeListName(value: string): string {
   return value.trim().toLowerCase();
 }
 
+/** 生成复核标记，帮助用户在写入前识别风险仓库 */
 function buildFlags(repo: StarredRepo): string[] {
   const flags: string[] = [];
 
@@ -146,6 +156,7 @@ function buildFlags(repo: StarredRepo): string[] {
   return flags;
 }
 
+/** 以约 36 个月作为长期未更新仓库的提示阈值 */
 function isStale(dateValue: string | null, months: number): boolean {
   if (!dateValue) {
     return false;
