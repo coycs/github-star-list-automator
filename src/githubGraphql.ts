@@ -187,6 +187,15 @@ export async function createUserList(
   };
 }
 
+export async function deleteUserList(token: string, listId: string): Promise<void> {
+  const client = new GitHubGraphQLClient({ token });
+  await client.request<DeleteUserListResponse>(deleteUserListMutation, {
+    input: {
+      listId
+    }
+  });
+}
+
 export async function updateUserListsForItem(
   token: string,
   input: { itemId: string; listIds: string[] }
@@ -547,6 +556,16 @@ const createUserListMutation = `
   }
 `;
 
+const deleteUserListMutation = `
+  mutation DeleteUserList($input: DeleteUserListInput!) {
+    deleteUserList(input: $input) {
+      user {
+        id
+      }
+    }
+  }
+`;
+
 const updateUserListsForItemMutation = `
   mutation UpdateUserListsForItem($input: UpdateUserListsForItemInput!) {
     updateUserListsForItem(input: $input) {
@@ -667,6 +686,14 @@ interface CreateUserListResponse {
       description: string | null;
       isPrivate: boolean;
       slug: string;
+    };
+  };
+}
+
+interface DeleteUserListResponse {
+  deleteUserList: {
+    user: {
+      id: string;
     };
   };
 }

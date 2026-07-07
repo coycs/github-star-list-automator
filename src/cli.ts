@@ -12,6 +12,7 @@ import { readGithubToken, readEnv, requireGithubToken } from "./env.js";
 import { fetchStarredRepos } from "./github.js";
 import {
   createUserList,
+  deleteUserList,
   fetchStarredReposGraphql,
   fetchViewerLists,
   findMissingListDefinitions,
@@ -23,7 +24,6 @@ import type { GitHubUserList, GraphqlListUpdate, Plan, StarredRepo, Taxonomy } f
 
 const generatedProcessFiles = [
   "data/stars.raw.json",
-  "data/lists.raw.json",
   "data/taxonomy.ai.json",
   "data/plan.json",
   "data/taxonomy.prompt.txt"
@@ -161,22 +161,6 @@ program
   });
 
 program
-  .command("graphql-lists")
-  .description("Fetch the viewer's GitHub Star Lists through GraphQL.")
-  .option("-o, --out <file>", "Optional output JSON file.", "data/lists.raw.json")
-  .option("--token-env <name>", "Environment variable that stores the GitHub token.", "GITHUB_TOKEN")
-  .action(async (options) => {
-    const token = requireGithubToken(options.tokenEnv);
-    const lists = await fetchViewerLists(token);
-
-    await writeJson(options.out, lists);
-    console.log(`fetched ${lists.length} GitHub Lists -> ${resolveFromCwd(options.out)}`);
-    for (const list of lists) {
-      console.log(`- ${list.name} (${list.itemTotalCount})${list.isPrivate ? " private" : ""}`);
-    }
-  });
-
-program
   .command("graphql-apply")
   .description("Apply a plan through GitHub GraphQL User Lists mutations. Dry-run unless --yes is present.")
   .option("-p, --plan <file>", "Plan JSON file.", "data/plan.json")
@@ -185,33 +169,59 @@ program
   .option("--only <categoryId>", "Only apply one category.")
   .option("--start-from <fullName>", "Resume from a repository full name, e.g. owner/repo.")
   .option("--skip-create-lists", "Do not create missing Lists.")
-  .option("--private-lists", "Create missing Lists as private.")
+  .option("--public-lists", "Create rebuilt Lists as public. Lists are private by default.")
+  .option("--preserve-lists", "Do not reset GitHub Lists before applying; update existing Lists incrementally.")
   .option("--skip-flagged", "Skip archived/stale/low-metadata assignments.")
   .option("--yes", "Actually mutate GitHub Lists. Without this flag, the command is dry-run.")
   .action(async (options) => {
     const token = requireGithubToken(options.tokenEnv);
     const plan = await readJson<Plan>(options.plan);
-    let lists = await fetchViewerLists(token);
-    const missingDefinitions = findMissingListDefinitions(plan, lists, options.only);
-    const shouldCreateLists = !options.skipCreateLists;
+    const shouldResetLists = !options.preserveLists;
+    validateApplyOptions(options, shouldResetLists);
+    const shouldCreatePrivateLists = !options.publicLists;
 
-    if (missingDefinitions.length > 0) {
-      if (!shouldCreateLists) {
-        console.log(`missing lists: ${missingDefinitions.map((definition) => definition.listName).join(", ")}`);
-      } else if (options.yes) {
-        for (const definition of missingDefinitions) {
-          const created = await createUserList(token, {
-            name: definition.listName,
-            description: definition.description,
-            isPrivate: Boolean(options.privateLists)
-          });
-          lists = [...lists, created];
-          console.log(`created list: ${created.name}`);
+    let lists = await fetchViewerLists(token);
+    let failed = 0;
+
+    if (shouldResetLists) {
+      if (options.yes) {
+        const deleted = await deleteExistingLists(token, lists);
+        if (deleted.failed > 0) {
+          console.log(`done: deleted ${deleted.deleted}, failed ${deleted.failed}`);
+          return;
+        }
+
+        lists = [];
+        for (const definition of plan.listDefinitions) {
+          try {
+            const created = await createUserList(token, {
+              name: definition.listName,
+              description: definition.description,
+              isPrivate: shouldCreatePrivateLists
+            });
+            lists = [...lists, created];
+            console.log(`created list: ${created.name}`);
+          } catch (error) {
+            failed += 1;
+            console.error(`failed creating list: ${definition.listName}`);
+            console.error(error instanceof Error ? error.message : String(error));
+          }
         }
       } else {
-        console.log(`dry-run: would create lists: ${missingDefinitions.map((definition) => definition.listName).join(", ")}`);
-        lists = addVirtualLists(lists, missingDefinitions, Boolean(options.privateLists));
+        printResetDryRunPlan(lists, plan, shouldCreatePrivateLists);
+        lists = addVirtualLists([], plan.listDefinitions, shouldCreatePrivateLists);
       }
+    } else {
+      lists = await ensureMissingLists(token, plan, lists, {
+        ...options,
+        isPrivate: shouldCreatePrivateLists
+      });
+    }
+
+    if (failed > 0) {
+      console.error(`skipped repository updates because ${failed} list operation(s) failed.`);
+      console.log(`done: applied 0, failed ${failed}`);
+      return;
     }
 
     const updates = planGraphqlListUpdates(plan, lists, {
@@ -231,7 +241,6 @@ program
     }
 
     let applied = 0;
-    let failed = 0;
     for (const update of updates) {
       if (update.status !== "pending" || !update.repoNodeId) {
         continue;
@@ -342,6 +351,61 @@ async function removeIfExists(filePath: string): Promise<boolean> {
   }
 }
 
+async function deleteExistingLists(token: string, lists: GitHubUserList[]): Promise<{ deleted: number; failed: number }> {
+  let deleted = 0;
+  let failed = 0;
+
+  for (const list of lists) {
+    try {
+      await deleteUserList(token, list.id);
+      deleted += 1;
+      console.log(`deleted list: ${list.name}`);
+    } catch (error) {
+      failed += 1;
+      console.error(`failed deleting list: ${list.name}`);
+      console.error(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  return { deleted, failed };
+}
+
+async function ensureMissingLists(
+  token: string,
+  plan: Plan,
+  lists: GitHubUserList[],
+  options: { only?: string; skipCreateLists?: boolean; isPrivate: boolean; yes?: boolean }
+): Promise<GitHubUserList[]> {
+  const missingDefinitions = findMissingListDefinitions(plan, lists, options.only);
+
+  if (missingDefinitions.length === 0) {
+    return lists;
+  }
+
+  if (options.skipCreateLists) {
+    console.log(`missing lists: ${missingDefinitions.map((definition) => definition.listName).join(", ")}`);
+    return lists;
+  }
+
+  if (!options.yes) {
+    console.log(`dry-run: would create lists: ${missingDefinitions.map((definition) => definition.listName).join(", ")}`);
+    return addVirtualLists(lists, missingDefinitions, options.isPrivate);
+  }
+
+  let nextLists = lists;
+  for (const definition of missingDefinitions) {
+    const created = await createUserList(token, {
+      name: definition.listName,
+      description: definition.description,
+      isPrivate: options.isPrivate
+    });
+    nextLists = [...nextLists, created];
+    console.log(`created list: ${created.name}`);
+  }
+
+  return nextLists;
+}
+
 function addVirtualLists(
   lists: GitHubUserList[],
   definitions: Plan["listDefinitions"],
@@ -372,6 +436,44 @@ function printGraphqlApplySummary(updates: GraphqlListUpdate[], willWrite: boole
   console.log(`- already in list: ${counts["already-in-list"] ?? 0}`);
   console.log(`- missing list: ${counts["missing-list"] ?? 0}`);
   console.log(`- missing item id: ${counts["missing-item-id"] ?? 0}`);
+}
+
+function validateApplyOptions(
+  options: {
+    limit?: number;
+    only?: string;
+    startFrom?: string;
+    skipCreateLists?: boolean;
+    skipFlagged?: boolean;
+  },
+  shouldResetLists: boolean
+): void {
+  if (!shouldResetLists) {
+    return;
+  }
+
+  const incompatibleOptions = [
+    options.limit ? "--limit" : null,
+    options.only ? "--only" : null,
+    options.startFrom ? "--start-from" : null,
+    options.skipCreateLists ? "--skip-create-lists" : null,
+    options.skipFlagged ? "--skip-flagged" : null
+  ].filter((item): item is string => Boolean(item));
+
+  if (incompatibleOptions.length > 0) {
+    throw new Error(`default reset apply requires a full rebuild. Use --preserve-lists or remove: ${incompatibleOptions.join(", ")}`);
+  }
+}
+
+function printResetDryRunPlan(lists: GitHubUserList[], plan: Plan, isPrivate: boolean): void {
+  if (lists.length === 0) {
+    console.log("dry-run: no existing lists to delete.");
+  } else {
+    console.log(`dry-run: would delete all existing lists: ${lists.map((list) => list.name).join(", ")}`);
+  }
+
+  const privacy = isPrivate ? "private" : "public";
+  console.log(`dry-run: would create ${plan.listDefinitions.length} ${privacy} lists: ${plan.listDefinitions.map((definition) => definition.listName).join(", ")}`);
 }
 
 function formatUpdateLine(prefix: string, update: GraphqlListUpdate): string {

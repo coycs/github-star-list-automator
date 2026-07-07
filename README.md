@@ -4,7 +4,7 @@
 
 项目主线只有一条：
 
-1. 拉取 stars 和现有 Lists。
+1. 拉取 stars。
 2. 用 AI / Agent 生成临时的 `data/taxonomy.ai.json`，同时把已有 stars 分配到新分类。
 3. 本地把 AI 的归类结果转换成可复核、可写入的计划。
 4. 先 dry-run。
@@ -18,12 +18,11 @@ AI 只负责生成 taxonomy 和现有 stars 的归类结果，不会创建 GitHu
 - PowerShell 7+
 - GitHub token
 
-GraphQL 读取和写入 Star Lists 需要 GitHub token。建议优先使用 fine-grained token，并授予：
+GraphQL 读取和写入 Star Lists 需要 GitHub token。请使用 classic token：
 
-- User permissions: `Starring` Read and write
-- Repository permissions: `Metadata` Read-only
-
-如果 fine-grained token 对 User Lists mutation 权限不足，再考虑 classic token。
+- 打开 GitHub `Settings` -> `Developer settings` -> `Personal access tokens` -> `Tokens (classic)`。
+- 新建 token 时勾选 `user` scope。
+- 生成后把 token 写入 `.env` 的 `GITHUB_TOKEN`。
 
 ## 安装
 
@@ -57,23 +56,17 @@ AI_MODEL=你的模型名
 ```powershell
 pnpm fetch
 pnpm taxonomy:prompt
-pnpm taxonomy:generate --provider api
+pnpm taxonomy:generate --provider codex-sdk
 pnpm plan
-pnpm apply --limit 5
+pnpm apply
 ```
 
-如果想先查看并保存现有 GitHub Lists，可以单独运行：
+`apply` 会实时读取 GitHub 上的 Lists，不需要本地缓存 Lists。
+
+确认 dry-run 输出符合预期后，再真实写入：
 
 ```powershell
-pnpm lists
-```
-
-taxonomy 生成不依赖 `data/lists.raw.json`，`apply` 也会实时读取 GitHub 上的 Lists。
-
-确认 dry-run 输出符合预期后，再真实写入前 5 个：
-
-```powershell
-pnpm apply --limit 5 --yes
+pnpm apply --yes
 ```
 
 ## 数据拉取
@@ -99,16 +92,6 @@ pnpm fetch --max-pages 1
 ```powershell
 pnpm fetch --method rest
 ```
-
-拉取现有 GitHub Lists：
-
-```powershell
-pnpm lists
-```
-
-输出：
-
-- `data/lists.raw.json`
 
 ## 预览 AI Prompt
 
@@ -200,32 +183,35 @@ pnpm plan
 先 dry-run：
 
 ```powershell
-pnpm apply --limit 5
+pnpm apply
 ```
 
 真实执行：
 
 ```powershell
-pnpm apply --limit 5 --yes
+pnpm apply --yes
 ```
 
-更稳妥的批量写入：
+默认写入是全量重建：先删除当前 GitHub 用户下所有 Star Lists，再按 `data/plan.json` 里的 `listDefinitions` 新建 private Lists，最后把仓库重新分配到目标 List。
+
+如需临时做增量试跑，不清空现有 Lists，可用：
 
 ```powershell
-pnpm apply --skip-flagged --limit 30 --yes
+pnpm apply --preserve-lists --limit 5
 ```
 
 常用参数：
 
-- `--limit 5`：只处理前 5 个，适合试跑。
-- `--only <categoryId>`：只处理某个分类。`categoryId` 由 `listName` 自动派生，例如 `AI / LLM / Agent` -> `ai-llm-agent`。
-- `--start-from owner/repo`：从某个仓库继续。
-- `--skip-create-lists`：不创建缺失 Lists。
-- `--private-lists`：创建缺失 Lists 时设为 private。
-- `--skip-flagged`：跳过 archived、stale、低元数据、未出现在 taxonomy 中等需复核项。
+- `--public-lists`：重建 Lists 时设为 public。默认创建 private Lists。
+- `--preserve-lists`：不清空现有 Lists，改用旧的增量更新模式。
+- `--limit 5`：只处理前 5 个，仅可配合 `--preserve-lists` 使用。
+- `--only <categoryId>`：只处理某个分类，仅可配合 `--preserve-lists` 使用。`categoryId` 由 `listName` 自动派生，例如 `AI / LLM / Agent` -> `ai-llm-agent`。
+- `--start-from owner/repo`：从某个仓库继续，仅可配合 `--preserve-lists` 使用。
+- `--skip-create-lists`：增量模式下不创建缺失 Lists，仅可配合 `--preserve-lists` 使用。
+- `--skip-flagged`：跳过 archived、stale、低元数据、未出现在 taxonomy 中等需复核项，仅可配合 `--preserve-lists` 使用。
 - `--yes`：真实写入。没有这个参数永远是 dry-run。
 
-写入时会先读取现有 Lists 和成员关系，然后按 plan 覆盖每个仓库的 List 归属：保留目标 List，移除该仓库上的其他旧 List 归属。不会删除整个 GitHub List 对象。
+全量重建模式不能和 `--limit`、`--only`、`--start-from`、`--skip-create-lists`、`--skip-flagged` 混用，避免删除所有 Lists 后只写回一部分仓库。
 
 ## 调整 Taxonomy
 
@@ -258,7 +244,6 @@ pnpm clean
 清理范围只包括本工具生成的过程文件：
 
 - `data/stars.raw.json`
-- `data/lists.raw.json`
 - `data/taxonomy.ai.json`
 - `data/plan.json`
 - `data/taxonomy.prompt.txt`
@@ -269,5 +254,5 @@ pnpm clean
 
 ```powershell
 pnpm typecheck
-pnpm test
+pnpm run test
 ```
