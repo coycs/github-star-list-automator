@@ -1,25 +1,60 @@
 {
   "name": "starforge",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "main": "./dist/src/electron/main.js",
   "packageManager": "pnpm@10.30.3",
   "description": "StarForge 用 AI 锻造 GitHub 收藏分类计划，并通过 GitHub GraphQL 写入 Star Lists",
+  "author": "StarForge contributors",
   "bin": {
     "starforge": "./dist/src/cli.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/copy-electron-assets.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "electron": "pnpm run build && node scripts/run-electron.mjs",
-    "electron:install": "node scripts/run-electron.mjs --install-only",
+    "electron": "pnpm run build && electron .",
+    "desktop:pack": "pnpm run build && electron-builder --dir",
+    "desktop:dist": "pnpm run build && electron-builder --win nsis --x64",
     "fetch": "tsx src/cli.ts fetch-stars",
     "plan": "tsx src/cli.ts make-plan",
     "taxonomy:generate": "tsx src/cli.ts ai-taxonomy",
     "taxonomy:prompt": "tsx src/cli.ts taxonomy-prompt",
     "apply": "tsx src/cli.ts graphql-apply",
     "test": "tsx --test test/*.test.ts"
+  },
+  "build": {
+    "appId": "app.starforge.desktop",
+    "productName": "StarForge",
+    "icon": "build/icon.ico",
+    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "asar": true,
+    "npmRebuild": false,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "StarForge"
+    }
   },
   "dependencies": {
     "commander": "^12.1.0",
@@ -28,6 +63,7 @@
   "devDependencies": {
     "@types/node": "^22.5.0",
     "electron": "^43.0.0",
+    "electron-builder": "^26.15.3",
     "tsx": "^4.19.0",
     "typescript": "^5.5.0"
   },

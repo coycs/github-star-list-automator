@@ -80,21 +80,33 @@ pnpm apply --yes
 
 ## 桌面应用
 
-启动 Electron 桌面端：
+开发模式启动 Electron 桌面端：
 
 ```powershell
 pnpm electron
 ```
 
-首次启动会下载 Electron binary。启动脚本默认使用 `https://npmmirror.com/mirrors/electron/` 作为下载镜像；如需自定义镜像，可先设置：
+生成 Windows 桌面端 Release 产物：
 
 ```powershell
-$env:ELECTRON_MIRROR="https://你的镜像地址/"
-pnpm electron:install
-pnpm electron
+pnpm desktop:dist
 ```
 
-桌面端和 CLI 共用同一套 `src/appWorkflow.ts` 流程，默认读取和写入当前项目下的 `.env` 与 `data/` 过程文件。
+输出目录：
+
+- `release/`
+
+可以上传到 GitHub Release Assets 的文件：
+
+- `StarForge-<版本>-win-x64.exe`：Windows x64 安装包
+
+如果只想验证打包后的目录结构，不生成安装包：
+
+```powershell
+pnpm desktop:pack
+```
+
+桌面端和 CLI 共用同一套 `src/appWorkflow.ts` 流程。开发模式读取和写入当前项目下的 `.env` 与 `data/` 过程文件；安装版读取和写入 Electron 用户数据目录，Windows 默认为 `%APPDATA%\StarForge`。
 
 桌面端包含：
 
@@ -270,4 +282,5 @@ pnpm plan
 pnpm typecheck
 pnpm test
 pnpm run build
+pnpm desktop:dist
 ```

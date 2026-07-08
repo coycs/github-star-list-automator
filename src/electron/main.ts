@@ -1,4 +1,5 @@
 import { app, BrowserWindow, ipcMain } from "electron";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -41,6 +42,7 @@ async function createWindow(): Promise<void> {
 }
 
 app.whenReady().then(async () => {
+  await prepareRuntimeDirectory();
   registerIpcHandlers();
   await createWindow();
 
@@ -50,6 +52,17 @@ app.whenReady().then(async () => {
     }
   });
 });
+
+/** 发布版使用用户数据目录保存 .env 和 data，避免向安装目录写入过程文件 */
+async function prepareRuntimeDirectory(): Promise<void> {
+  if (!app.isPackaged) {
+    return;
+  }
+
+  const runtimeDirectory = app.getPath("userData");
+  await mkdir(runtimeDirectory, { recursive: true });
+  process.chdir(runtimeDirectory);
+}
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {

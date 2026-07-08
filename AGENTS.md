@@ -34,6 +34,7 @@ pnpm typecheck
 pnpm test
 pnpm run build
 pnpm electron
+pnpm desktop:dist
 pnpm run fetch
 pnpm taxonomy:prompt
 pnpm taxonomy:generate --provider codex-sdk
