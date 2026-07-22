@@ -1,66 +1,68 @@
 # StarForge
 
-用 AI 把 GitHub 收藏项目锻造成可复核的分类计划，再通过 GitHub GraphQL User Lists API 写入新的 Star Lists。
+English | [简体中文](README.zh-CN.md)
 
-![StarForge 主视觉](docs/images/starforge-hero.png)
+StarForge uses AI to forge GitHub starred repositories into a reviewable organization plan, then writes that plan to GitHub Star Lists through the GitHub GraphQL User Lists API.
 
-项目主线只有一条：
+![StarForge hero](docs/images/starforge-hero.png)
 
-1. 拉取收藏项目。
-2. 用 AI / Agent 生成临时的 `data/taxonomy.ai.json`，同时把已有收藏项目分配到新分类。
-3. 本地把 AI 的归类结果转换成可复核、可写入的计划。
-4. 先试运行。
-5. 加 `--yes` 后才写入 GitHub。
+The project has one main workflow:
 
-AI 只负责生成分类文件和现有收藏项目的归类结果，不会创建 GitHub Lists，也不会修改仓库归属。
+1. Fetch starred repositories.
+2. Use AI / an agent to generate the temporary `data/taxonomy.ai.json` file and assign existing starred repositories to new categories.
+3. Convert the AI classification result into a reviewable, writable local plan.
+4. Run a dry run first.
+5. Write to GitHub only after `--yes` is provided.
 
-![StarForge 工作流程](docs/images/starforge-workflow.png)
+AI only generates the taxonomy file and the classification result for existing starred repositories. It does not create GitHub Lists and does not modify repository assignments directly.
 
-## 环境要求
+![StarForge workflow](docs/images/starforge-workflow.png)
+
+## Requirements
 
 - Node.js 20+
 - PowerShell 7+
 - GitHub token
-- Electron 桌面端运行依赖随 `pnpm install` 安装
+- Electron desktop dependencies installed by `pnpm install`
 
-GraphQL 读取和写入 Star Lists 需要 GitHub token。请使用经典 token：
+GraphQL reads and writes for Star Lists require a GitHub token. Use a classic token:
 
-- 打开 GitHub `Settings` -> `Developer settings` -> `Personal access tokens` -> `Tokens (classic)`。
-- 新建 token 时勾选 `user` scope。
-- 生成后把 token 写入 `.env` 的 `GITHUB_TOKEN`。
+- Open GitHub `Settings` -> `Developer settings` -> `Personal access tokens` -> `Tokens (classic)`.
+- Select the `user` scope when creating the token.
+- After generating the token, write it to `GITHUB_TOKEN` in `.env`.
 
-## 安装
+## Installation
 
 ```powershell
-Set-Location <你的 StarForge 项目目录>
+Set-Location <your StarForge project directory>
 pnpm install
 Copy-Item .env.example .env
 ```
 
-在 `.env` 中填入：
+Fill in `.env`:
 
 ```text
 GITHUB_TOKEN=ghp_xxx
-GITHUB_USERNAME=你的GitHub用户名
+GITHUB_USERNAME=your-github-username
 ```
 
-如果使用 API 服务提供方生成分类文件，再填：
+If you use an API provider to generate the taxonomy file, also fill in:
 
 ```text
-AI_API_KEY=你的AI服务Key
+AI_API_KEY=your-ai-provider-key
 AI_API_BASE=https://api.openai.com/v1
-AI_MODEL=你的模型名
+AI_MODEL=your-model-name
 AI_CATEGORY_COUNT_LIMIT=1-20
 ```
 
-`AI_API_BASE` 支持 OpenAI-compatible `/v1` 接口。
-`AI_CATEGORY_COUNT_LIMIT` 是分类数量护栏，格式为 `最少-最多`。AI 会在这个范围内根据收藏项目的主题密度自行判断实际分类数。
-分阶段分类的样本数和批大小默认会按收藏仓库数量自动计算，不需要日常手动配置。
-如果要高级覆盖，可以额外设置 `AI_TAXONOMY_SAMPLE_SIZE` 和 `AI_TAXONOMY_BATCH_SIZE`。
+`AI_API_BASE` supports OpenAI-compatible `/v1` endpoints.
+`AI_CATEGORY_COUNT_LIMIT` is the category-count guardrail in `min-max` format. AI decides the final category count from the topic density of your starred repositories, but the count must stay inside this range.
+The staged taxonomy sample size and batch size are calculated automatically from the number of starred repositories, so daily use does not require manual tuning.
+For advanced overrides, set `AI_TAXONOMY_SAMPLE_SIZE` and `AI_TAXONOMY_BATCH_SIZE`.
 
-## 快速开始
+## Quick Start
 
-默认处理全部收藏项目的起步流程：
+Default workflow for all starred repositories:
 
 ```powershell
 pnpm run fetch
@@ -70,90 +72,89 @@ pnpm plan
 pnpm apply
 ```
 
-`apply` 会实时读取 GitHub 上的 Lists，不需要本地缓存 Lists。
+`apply` reads the current GitHub Lists in real time and does not require a local Lists cache.
 
-确认试运行输出符合预期后，再真实写入：
+After the dry-run output looks right, write the changes for real:
 
 ```powershell
 pnpm apply --yes
 ```
 
-## 桌面应用
+## Desktop App
 
-开发模式启动 Electron 桌面端：
+Start the Electron desktop app in development mode:
 
 ```powershell
 pnpm electron
 ```
 
-生成 Windows 桌面端 Release 产物：
+Build the Windows desktop release:
 
 ```powershell
 pnpm desktop:dist
 ```
 
-输出目录：
+Output directory:
 
 - `release/`
 
-可以上传到 GitHub Release Assets 的文件：
+Files suitable for GitHub Release Assets:
 
-- `StarForge-<版本>-win-x64.exe`：Windows x64 安装包
+- `StarForge-<version>-win-x64.exe`: Windows x64 installer
 
-如果只想验证打包后的目录结构，不生成安装包：
+If you only want to verify the packaged directory structure without creating an installer:
 
 ```powershell
 pnpm desktop:pack
 ```
 
-桌面端和 CLI 共用同一套 `src/appWorkflow.ts` 流程。开发模式读取和写入当前项目下的 `.env` 与 `data/` 过程文件；安装版读取和写入 Electron 用户数据目录，Windows 默认为 `%APPDATA%\StarForge`。
+The desktop app and CLI share the same workflow in `src/appWorkflow.ts`. Development mode reads and writes `.env` plus `data/` process files under the current project. The installed app reads and writes the Electron user data directory, which defaults to `%APPDATA%\StarForge` on Windows.
 
-桌面端包含：
+The desktop app supports:
 
-- 配置本地 `.env`。
-- 拉取收藏仓库。
-- 预览两阶段分类提示词。
-- 生成 AI 分类。
-- 生成分类时实时显示阶段进度，并可终止当前任务；终止后不会写入半成品分类文件。
-- 生成复核计划。
-- 试运行 GraphQL 写入。
-- 显式确认后真实写入 GitHub Lists。
+- Configure local `.env`.
+- Fetch starred repositories.
+- Preview the two-stage taxonomy prompt.
+- Generate AI taxonomy.
+- Show live stage progress while generating taxonomy, with the option to stop the current task. A stopped task will not write a partial taxonomy file.
+- Generate the review plan.
+- Dry-run GraphQL writes.
+- Write to GitHub Lists only after explicit confirmation.
 
-Renderer 只通过 preload 暴露的 IPC 调用主进程，不直接读取 token、访问文件系统或调用 GitHub。
+The renderer only calls the main process through IPC exposed by preload. It does not read tokens, access the file system, or call GitHub directly.
 
-## 数据拉取
+## Fetch Data
 
-拉取收藏仓库：
+Fetch starred repositories:
 
 ```powershell
-pnpm fetch
+pnpm run fetch
 ```
 
-输出：
+Output:
 
 - `data/stars.raw.json`
 
-如果 GitHub GraphQL 偶发 `502`，可以先小批量试跑：
-重新运行 `pnpm run fetch` 即可。配置了 `GITHUB_TOKEN` 时使用 GraphQL；没有 token 但配置了 `GITHUB_USERNAME` 时使用 REST 兜底。
+If GitHub GraphQL occasionally returns `502`, rerun `pnpm run fetch`. When `GITHUB_TOKEN` is configured, StarForge uses GraphQL. Without a token, but with `GITHUB_USERNAME`, it falls back to REST.
 
-## 预览 AI 提示词
+## Preview AI Prompts
 
-先看实际会发给 AI 的内容，不消耗 token：
+Preview the actual content sent to AI without spending tokens:
 
 ```powershell
 pnpm taxonomy:prompt
 ```
 
-输出：
+Output:
 
 - `data/taxonomy.prompt.txt`
 
-提示词预览会包含两个阶段：
+The prompt preview contains two stages:
 
-- 阶段 1：只用代表性样本生成分类定义。
-- 阶段 2：展示第 1 批仓库归类提示词形态，真实运行时会使用阶段 1 生成的分类定义。
+- Stage 1: generate category definitions from a representative sample only.
+- Stage 2: show the shape of the first repository-assignment prompt. During a real run, this stage uses the category definitions generated in stage 1.
 
-仓库明细使用 TSV：
+Repository details use TSV:
 
 ```text
 id
@@ -163,120 +164,120 @@ language
 topics
 ```
 
-模型在归类阶段只输出短 id 和 `listName`，程序再在本地还原为 `owner/repo`。这样 stars 很多时不会让 AI 一次性输出巨大的 `repos` 数组。
+During assignment, the model only outputs short ids and `listName`; StarForge restores each id to `owner/repo` locally. This avoids asking AI to emit a huge `repos` array when there are many stars.
 
-提示词会附带固定的中文分类偏好：分类要方便找回、`listName` 必须英文且简短、类别少而稳，只有明显重复的主题才单独成类，并保留 `Review` 兜底类。分类数量由 AI 根据收藏项目的主题密度自行判断，程序只用 `AI_CATEGORY_COUNT_LIMIT` 作为硬性护栏，默认 `1-20`。
+The prompt includes fixed Chinese classification preferences: categories should be easy to retrieve later, `listName` must be short and English, categories should stay small and stable, only clearly repeated themes should become their own categories, and `Review` remains the fallback category. AI decides the category count from topic density; StarForge only enforces `AI_CATEGORY_COUNT_LIMIT` as the hard guardrail, defaulting to `1-20`.
 
-## 生成分类文件
+## Generate Taxonomy
 
-API 服务提供方：
+API provider:
 
 ```powershell
 pnpm taxonomy:generate --provider api
 ```
 
-Codex SDK 服务提供方：
+Codex SDK provider:
 
 ```powershell
 pnpm taxonomy:generate --provider codex-sdk
 ```
 
-输出：
+Output:
 
 - `data/taxonomy.ai.json`
 
-生成过程分为两步：
+Generation has two steps:
 
-1. 按仓库总数自动选取代表性样本，生成稳定分类定义。
-2. 按自动批大小分批归类全部仓库，AI 只返回短 id 和目标 `listName`。
+1. Select a representative sample automatically from the total repository count and generate stable category definitions.
+2. Classify all repositories in automatic batches. AI only returns short ids and target `listName` values.
 
-![StarForge 两阶段 AI 分类机制](docs/images/starforge-ai-taxonomy.png)
+![StarForge two-stage AI taxonomy](docs/images/starforge-ai-taxonomy.png)
 
-程序会在本地合并所有批次，最终仍写出完整的 `data/taxonomy.ai.json`。
+StarForge merges all batches locally and still writes the complete `data/taxonomy.ai.json` file.
 
-`data/taxonomy.ai.json` 是本地生成结果，不建议提交到公共仓库。它只保留 GitHub Lists 真正需要的信息：
+`data/taxonomy.ai.json` is a local generated result and is not recommended for public commits. It only keeps the fields GitHub Lists actually need:
 
 ```json
 {
   "categories": [
     {
       "listName": "AI / LLM",
-      "description": "AI 应用、LLM 开发、Agent、RAG、模型调用和推理相关项目；非 AI 的普通自动化或通用前端框架不要放这里。",
+      "description": "AI applications, LLM development, agents, RAG, model calls, and inference projects; ordinary automation or general frontend frameworks that are not AI-related should not be placed here.",
       "repos": ["owner/repo"]
     }
   ]
 }
 ```
 
-服务提供方说明：
+Provider notes:
 
-- `api`：使用 `AI_API_KEY`、`AI_API_BASE`、`AI_MODEL` 调兼容 OpenAI 的 `/v1/chat/completions`。
-- `codex-sdk`：使用 `@openai/codex-sdk` 启动本地 Codex agent。默认复用本机 Codex 认证/配置，也可用 `CODEX_API_KEY`、`CODEX_BASE_URL` 覆盖。
+- `api`: uses `AI_API_KEY`, `AI_API_BASE`, and `AI_MODEL` to call an OpenAI-compatible `/v1/chat/completions` endpoint.
+- `codex-sdk`: uses `@openai/codex-sdk` to start a local Codex agent. By default it reuses local Codex authentication and configuration. `CODEX_API_KEY` and `CODEX_BASE_URL` can override that behavior.
 
-SDK 服务提供方默认在系统临时目录运行，把收藏项目摘要直接放进提示词，不读取项目 `.env`。
-SDK 服务提供方会在终端打印简短进度，例如启动线程、开始回合、收到最终消息，默认 600 秒超时。
+The SDK provider runs in the system temporary directory by default, puts starred repository summaries directly into the prompt, and does not read the project `.env`.
+The SDK provider prints short progress messages in the terminal, such as thread startup, turn start, and final message received. The default timeout is 600 seconds.
 
-分类定义阶段只发送代表性样本，批量归类阶段发送当前批次仓库。每个批次使用独立请求，避免全量 stars 堆进同一个 prompt。
+The category-definition stage only sends the representative sample. The batch-assignment stage only sends the current batch of repositories. Each batch uses an independent request so the full star list is not pushed into one prompt.
 
-## 生成分类计划
+## Generate Plan
 
-当 `data/taxonomy.ai.json` 已生成后：
+After `data/taxonomy.ai.json` has been generated:
 
 ```powershell
 pnpm plan
 ```
 
-输出：
+Output:
 
 - `data/plan.json`
 
-如需调整归类，直接编辑 `data/taxonomy.ai.json` 后重新运行 `pnpm plan`。写入 GitHub 前先用试运行复核将要变更的仓库。
+To adjust classifications, edit `data/taxonomy.ai.json` directly and rerun `pnpm plan`. Review the dry run before writing anything to GitHub.
 
-`pnpm plan` 不再用关键词、语言或 topics 重新猜分类，只读取分类文件里的 `repos` 精确分配。没有出现在任何 `repos` 里的仓库会进入 `Review`，并标记为 `not-in-taxonomy`。
+`pnpm plan` no longer guesses categories again from keywords, languages, or topics. It only reads the exact `repos` assignments in the taxonomy file. Repositories missing from every `repos` array are placed in `Review` and marked as `not-in-taxonomy`.
 
-## 写入 GitHub Lists
+## Write GitHub Lists
 
-先试运行：
+Dry run first:
 
 ```powershell
 pnpm apply
 ```
 
-真实执行：
+Real write:
 
 ```powershell
 pnpm apply --yes
 ```
 
-默认写入是全量重建：先删除当前 GitHub 用户下所有 Star Lists，再按 `data/plan.json` 里的 `listDefinitions` 新建私有 Lists，最后把仓库重新分配到目标 List。
+By default, writes are full rebuilds: StarForge deletes all Star Lists under the current GitHub user, creates new private Lists from `listDefinitions` in `data/plan.json`, and then assigns repositories to their target Lists.
 
-唯一保留的写入参数是 `--yes`。没有这个参数永远是试运行。
+The only write parameter is `--yes`. Without it, `apply` is always a dry run.
 
-## 调整分类文件
+## Adjust Taxonomy
 
-编辑：
+Edit:
 
 ```text
 data/taxonomy.ai.json
 ```
 
-每个分类支持：
+Each category supports:
 
-- `listName`：将创建或匹配的 GitHub List 名称，必须使用英文。
-- `description`：GitHub List 上能看到的描述，应该写清楚这个 List 的边界。
-- `repos`：AI 已归类到这个 List 的仓库，使用 `owner/repo`。
+- `listName`: the GitHub List name to create or match. It must be English.
+- `description`: the description shown on the GitHub List. It should clearly explain the boundary of the List.
+- `repos`: repositories assigned to this List by AI, using `owner/repo`.
 
-修改后重新生成计划：
+After editing, regenerate the plan:
 
 ```powershell
 pnpm plan
 ```
 
-## 更新日志
+## Changelog
 
-重要变更记录在 `CHANGELOG.md`。
+Important changes are recorded in [CHANGELOG.md](CHANGELOG.md).
 
-## 验证
+## Verification
 
 ```powershell
 pnpm typecheck
