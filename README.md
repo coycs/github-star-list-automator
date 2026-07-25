@@ -1,68 +1,58 @@
-# StarForge
+<p align="center">
+  <img src="./assets/readme/hero.svg" width="100%" alt="StarForge forges crowded GitHub stars into reviewable Lists, with AI-assisted taxonomy and a dry-run safety gate">
+</p>
 
-English | [简体中文](README.zh-CN.md)
+<p align="center">
+  <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a>
+</p>
 
-StarForge uses AI to forge GitHub starred repositories into a reviewable organization plan, then writes that plan to GitHub Star Lists through the GitHub GraphQL User Lists API.
+<p align="center">
+  <code>Node.js 20+</code> · <code>TypeScript</code> · <code>Electron</code> · <code>GitHub GraphQL</code> · <code>dry-run by default</code>
+</p>
 
-![StarForge hero](docs/images/starforge-hero.png)
+StarForge turns an unstructured collection of GitHub stars into a classification plan you can inspect, edit, and preview before anything changes on GitHub.
 
-The project has one main workflow:
+AI has one bounded job: propose categories and assign already-starred repositories. StarForge restores repository names locally, validates every assignment, builds a reviewable plan, and keeps the real write locked behind `pnpm apply --yes`.
 
-1. Fetch starred repositories.
-2. Use AI / an agent to generate the temporary `data/taxonomy.ai.json` file and assign existing starred repositories to new categories.
-3. Convert the AI classification result into a reviewable, writable local plan.
-4. Run a dry run first.
-5. Write to GitHub only after `--yes` is provided.
+<p align="center">
+  <img src="./assets/readme/workflow.svg" width="100%" alt="StarForge fetches stars, creates an AI taxonomy, builds a local review plan, previews the GraphQL changes, and writes only after apply --yes">
+</p>
 
-AI only generates the taxonomy file and the classification result for existing starred repositories. It does not create GitHub Lists and does not modify repository assignments directly.
+## Why StarForge
 
-![StarForge workflow](docs/images/starforge-workflow.png)
+- **Review before write** — taxonomy and GraphQL operations become local JSON artifacts before they can affect GitHub
+- **Bounded AI output** — two-stage classification uses representative samples, independent batches, and short repository ids
+- **Safe by default** — `pnpm apply` is always a dry run; only `pnpm apply --yes` writes
+- **One workflow, two interfaces** — the CLI and Electron app share the same orchestration in `src/appWorkflow.ts`
+- **No hidden reclassification** — `pnpm plan` follows the exact `repos` assignments in the taxonomy file
 
-## Requirements
+## Quick start
 
-- Node.js 20+
-- PowerShell 7+
-- GitHub token
-- Electron desktop dependencies installed by `pnpm install`
+### 1. Install
 
-GraphQL reads and writes for Star Lists require a GitHub token. Use a classic token:
-
-- Open GitHub `Settings` -> `Developer settings` -> `Personal access tokens` -> `Tokens (classic)`.
-- Select the `user` scope when creating the token.
-- After generating the token, write it to `GITHUB_TOKEN` in `.env`.
-
-## Installation
+Requirements: Node.js 20+, pnpm, PowerShell 7+, and a classic GitHub token with the `user` scope.
 
 ```powershell
-Set-Location <your StarForge project directory>
 pnpm install
 Copy-Item .env.example .env
 ```
 
-Fill in `.env`:
+Add your credentials to `.env`:
 
-```text
+```dotenv
 GITHUB_TOKEN=ghp_xxx
 GITHUB_USERNAME=your-github-username
 ```
 
-If you use an API provider to generate the taxonomy file, also fill in:
+If taxonomy generation uses an OpenAI-compatible API provider, also configure:
 
-```text
+```dotenv
 AI_API_KEY=your-ai-provider-key
 AI_API_BASE=https://api.openai.com/v1
 AI_MODEL=your-model-name
-AI_CATEGORY_COUNT_LIMIT=1-20
 ```
 
-`AI_API_BASE` supports OpenAI-compatible `/v1` endpoints.
-`AI_CATEGORY_COUNT_LIMIT` is the category-count guardrail in `min-max` format. AI decides the final category count from the topic density of your starred repositories, but the count must stay inside this range.
-The staged taxonomy sample size and batch size are calculated automatically from the number of starred repositories, so daily use does not require manual tuning.
-For advanced overrides, set `AI_TAXONOMY_SAMPLE_SIZE` and `AI_TAXONOMY_BATCH_SIZE`.
-
-## Quick Start
-
-Default workflow for all starred repositories:
+### 2. Forge a plan
 
 ```powershell
 pnpm run fetch
@@ -72,216 +62,109 @@ pnpm plan
 pnpm apply
 ```
 
-`apply` reads the current GitHub Lists in real time and does not require a local Lists cache.
+The final command previews the GraphQL operations without writing them.
 
-After the dry-run output looks right, write the changes for real:
+### 3. Review, then apply
+
+Inspect `data/taxonomy.ai.json`, `data/plan.json`, and the dry-run output. When all three look correct:
 
 ```powershell
 pnpm apply --yes
 ```
 
-## Desktop App
+> [!CAUTION]
+> The real-write path performs a full rebuild: it deletes the current user's existing Star Lists, creates the Lists defined by the plan, and assigns repositories again. Run the dry run first.
 
-Start the Electron desktop app in development mode:
+## How the taxonomy stays manageable
 
-```powershell
-pnpm electron
-```
+<p align="center">
+  <img src="./assets/readme/taxonomy.svg" width="100%" alt="A representative sample defines categories, all repositories are assigned in independent batches with short ids, and the results are merged and validated locally">
+</p>
 
-Build the Windows desktop release:
+1. **Define** — StarForge selects a representative sample and asks AI for stable category definitions
+2. **Assign** — every starred repository is classified in independent batches; the model returns only `id` and `listName`
+3. **Merge** — StarForge restores `owner/repo`, deduplicates assignments, validates coverage, and writes the complete taxonomy locally
 
-```powershell
-pnpm desktop:dist
-```
+Category names must be short English labels. Ambiguous or missing assignments fall back to `Review`. AI chooses the number of categories from the collection's topic density while `AI_CATEGORY_COUNT_LIMIT` enforces a hard range.
 
-Output directory:
+## Generated artifacts
 
-- `release/`
+| File | Role | Commit it? |
+| --- | --- | --- |
+| `data/stars.raw.json` | Fetched starred repositories | No |
+| `data/taxonomy.prompt.txt` | Preview of the two AI stages | No |
+| `data/taxonomy.ai.json` | Categories and exact repository assignments | No |
+| `data/plan.json` | Reviewable GitHub Lists write plan | No |
 
-Files suitable for GitHub Release Assets:
+To adjust a result, edit `data/taxonomy.ai.json`, rerun `pnpm plan`, then preview again with `pnpm apply`.
 
-- `StarForge-<version>-win-x64.exe`: Windows x64 installer
-
-If you only want to verify the packaged directory structure without creating an installer:
-
-```powershell
-pnpm desktop:pack
-```
-
-The desktop app and CLI share the same workflow in `src/appWorkflow.ts`. Development mode reads and writes `.env` plus `data/` process files under the current project. The installed app reads and writes the Electron user data directory, which defaults to `%APPDATA%\StarForge` on Windows.
-
-The desktop app supports:
-
-- Configure local `.env`.
-- Fetch starred repositories.
-- Preview the two-stage taxonomy prompt.
-- Generate AI taxonomy.
-- Show live stage progress while generating taxonomy, with the option to stop the current task. A stopped task will not write a partial taxonomy file.
-- Generate the review plan.
-- Dry-run GraphQL writes.
-- Write to GitHub Lists only after explicit confirmation.
-
-The renderer only calls the main process through IPC exposed by preload. It does not read tokens, access the file system, or call GitHub directly.
-
-## Fetch Data
-
-Fetch starred repositories:
+## Providers
 
 ```powershell
-pnpm run fetch
-```
+# Reuse local Codex authentication and configuration
+pnpm taxonomy:generate --provider codex-sdk
 
-Output:
-
-- `data/stars.raw.json`
-
-If GitHub GraphQL occasionally returns `502`, rerun `pnpm run fetch`. When `GITHUB_TOKEN` is configured, StarForge uses GraphQL. Without a token, but with `GITHUB_USERNAME`, it falls back to REST.
-
-## Preview AI Prompts
-
-Preview the actual content sent to AI without spending tokens:
-
-```powershell
-pnpm taxonomy:prompt
-```
-
-Output:
-
-- `data/taxonomy.prompt.txt`
-
-The prompt preview contains two stages:
-
-- Stage 1: generate category definitions from a representative sample only.
-- Stage 2: show the shape of the first repository-assignment prompt. During a real run, this stage uses the category definitions generated in stage 1.
-
-Repository details use TSV:
-
-```text
-id
-full_name
-description
-language
-topics
-```
-
-During assignment, the model only outputs short ids and `listName`; StarForge restores each id to `owner/repo` locally. This avoids asking AI to emit a huge `repos` array when there are many stars.
-
-The prompt includes fixed Chinese classification preferences: categories should be easy to retrieve later, `listName` must be short and English, categories should stay small and stable, only clearly repeated themes should become their own categories, and `Review` remains the fallback category. AI decides the category count from topic density; StarForge only enforces `AI_CATEGORY_COUNT_LIMIT` as the hard guardrail, defaulting to `1-20`.
-
-## Generate Taxonomy
-
-API provider:
-
-```powershell
+# Use an OpenAI-compatible /v1/chat/completions endpoint
 pnpm taxonomy:generate --provider api
 ```
 
-Codex SDK provider:
+The Codex SDK provider runs in the system temporary directory and does not read the project's `.env`. `CODEX_API_KEY` and `CODEX_BASE_URL` are optional overrides for local Codex configuration.
+
+## Configuration
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `GITHUB_TOKEN` | For GraphQL | Read and write GitHub Star Lists |
+| `GITHUB_USERNAME` | Optional | REST fallback username when no token is set |
+| `AI_API_KEY` | API provider | Authenticate the taxonomy request |
+| `AI_API_BASE` | API provider | OpenAI-compatible `/v1` endpoint |
+| `AI_MODEL` | API provider | Model used for taxonomy generation |
+| `AI_CATEGORY_COUNT_LIMIT` | Optional | Category-count guardrail, default `1-20` |
+| `AI_TAXONOMY_SAMPLE_SIZE` | Advanced | Override the automatic representative sample size |
+| `AI_TAXONOMY_BATCH_SIZE` | Advanced | Override the automatic assignment batch size |
+| `CODEX_API_KEY` | Optional | Override local Codex authentication |
+| `CODEX_BASE_URL` | Optional | Override the local Codex endpoint |
+
+Keep `.env` local. Never commit tokens, API keys, or private endpoints.
+
+## Desktop app
+
+The Electron app exposes the same fetch → classify → plan → preview → apply workflow with local settings, progress reporting, and task cancellation.
 
 ```powershell
-pnpm taxonomy:generate --provider codex-sdk
+# Development
+pnpm electron
+
+# Windows x64 installer
+pnpm desktop:dist
+
+# Packaged directory only
+pnpm desktop:pack
 ```
 
-Output:
+Development mode stores `.env` and process files in the project. Installed builds use Electron's user data directory, normally `%APPDATA%\StarForge` on Windows. The renderer talks only through the preload IPC bridge; it cannot read tokens, access the filesystem, or call GitHub directly.
 
-- `data/taxonomy.ai.json`
-
-Generation has two steps:
-
-1. Select a representative sample automatically from the total repository count and generate stable category definitions.
-2. Classify all repositories in automatic batches. AI only returns short ids and target `listName` values.
-
-![StarForge two-stage AI taxonomy](docs/images/starforge-ai-taxonomy.png)
-
-StarForge merges all batches locally and still writes the complete `data/taxonomy.ai.json` file.
-
-`data/taxonomy.ai.json` is a local generated result and is not recommended for public commits. It only keeps the fields GitHub Lists actually need:
-
-```json
-{
-  "categories": [
-    {
-      "listName": "AI / LLM",
-      "description": "AI applications, LLM development, agents, RAG, model calls, and inference projects; ordinary automation or general frontend frameworks that are not AI-related should not be placed here.",
-      "repos": ["owner/repo"]
-    }
-  ]
-}
-```
-
-Provider notes:
-
-- `api`: uses `AI_API_KEY`, `AI_API_BASE`, and `AI_MODEL` to call an OpenAI-compatible `/v1/chat/completions` endpoint.
-- `codex-sdk`: uses `@openai/codex-sdk` to start a local Codex agent. By default it reuses local Codex authentication and configuration. `CODEX_API_KEY` and `CODEX_BASE_URL` can override that behavior.
-
-The SDK provider runs in the system temporary directory by default, puts starred repository summaries directly into the prompt, and does not read the project `.env`.
-The SDK provider prints short progress messages in the terminal, such as thread startup, turn start, and final message received. The default timeout is 600 seconds.
-
-The category-definition stage only sends the representative sample. The batch-assignment stage only sends the current batch of repositories. Each batch uses an independent request so the full star list is not pushed into one prompt.
-
-## Generate Plan
-
-After `data/taxonomy.ai.json` has been generated:
-
-```powershell
-pnpm plan
-```
-
-Output:
-
-- `data/plan.json`
-
-To adjust classifications, edit `data/taxonomy.ai.json` directly and rerun `pnpm plan`. Review the dry run before writing anything to GitHub.
-
-`pnpm plan` no longer guesses categories again from keywords, languages, or topics. It only reads the exact `repos` assignments in the taxonomy file. Repositories missing from every `repos` array are placed in `Review` and marked as `not-in-taxonomy`.
-
-## Write GitHub Lists
-
-Dry run first:
-
-```powershell
-pnpm apply
-```
-
-Real write:
-
-```powershell
-pnpm apply --yes
-```
-
-By default, writes are full rebuilds: StarForge deletes all Star Lists under the current GitHub user, creates new private Lists from `listDefinitions` in `data/plan.json`, and then assigns repositories to their target Lists.
-
-The only write parameter is `--yes`. Without it, `apply` is always a dry run.
-
-## Adjust Taxonomy
-
-Edit:
+## Architecture and safety boundary
 
 ```text
-data/taxonomy.ai.json
+src/
+├── appWorkflow.ts       shared CLI and Electron orchestration
+├── aiTaxonomy.ts        prompts, schemas, parsing, and validation
+├── classifier.ts        exact taxonomy-to-plan conversion
+├── githubGraphql.ts     GitHub GraphQL reads and writes
+├── cli.ts               minimal command routing
+├── electron/            main process and preload security bridge
+└── renderer/            desktop UI without secret or filesystem access
 ```
 
-Each category supports:
+StarForge never lets AI create, delete, or edit GitHub Lists directly. The model only produces local classification data; deterministic application code owns validation, planning, dry-run output, and the explicit write.
 
-- `listName`: the GitHub List name to create or match. It must be English.
-- `description`: the description shown on the GitHub List. It should clearly explain the boundary of the List.
-- `repos`: repositories assigned to this List by AI, using `owner/repo`.
-
-After editing, regenerate the plan:
-
-```powershell
-pnpm plan
-```
-
-## Changelog
-
-Important changes are recorded in [CHANGELOG.md](CHANGELOG.md).
-
-## Verification
+## Development
 
 ```powershell
 pnpm typecheck
 pnpm test
 pnpm run build
-pnpm desktop:dist
 ```
+
+For the complete release history, see [CHANGELOG.md](./CHANGELOG.md). The project is available under the [MIT License](./LICENSE).

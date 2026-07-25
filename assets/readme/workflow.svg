@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="390" viewBox="0 0 1200 390" role="img" aria-labelledby="title desc">
+  <title id="title">The StarForge review-first workflow</title>
+  <desc id="desc">Five steps move from fetching stars through AI taxonomy and a local review plan to a dry run, with real GitHub writes locked behind an explicit yes flag</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0 0l10 5-10 5z" fill="#56647A"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="390" rx="24" fill="#0B101B"/>
+  <text x="60" y="62" fill="#F4F7FB" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="36" font-weight="750">A review-first path from stars to Lists</text>
+  <text x="60" y="94" fill="#8290A7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">EVERY STEP LEAVES A LOCAL ARTIFACT YOU CAN INSPECT</text>
+
+  <g transform="translate(60 132)" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">
+    <path d="M184 75h34" stroke="#56647A" stroke-width="3" marker-end="url(#arrow)"/>
+    <path d="M409 75h34" stroke="#56647A" stroke-width="3" marker-end="url(#arrow)"/>
+    <path d="M634 75h34" stroke="#56647A" stroke-width="3" marker-end="url(#arrow)"/>
+    <path d="M859 75h34" stroke="#56647A" stroke-width="3" marker-end="url(#arrow)"/>
+
+    <g>
+      <rect width="180" height="150" rx="18" fill="#121A28" stroke="#334057"/>
+      <text x="18" y="31" fill="#F6B84A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700">01 · FETCH</text>
+      <path d="M90 47v44m-16-15 16 16 16-16M62 103h56" fill="none" stroke="#F6B84A" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="90" y="133" text-anchor="middle" fill="#DCE3ED" font-size="20" font-weight="650">GitHub stars</text>
+    </g>
+
+    <g transform="translate(225)">
+      <rect width="180" height="150" rx="18" fill="#121A28" stroke="#4B4670"/>
+      <text x="18" y="31" fill="#A99FF6" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700">02 · CLASSIFY</text>
+      <circle cx="90" cy="75" r="28" fill="none" stroke="#7C6CF2" stroke-width="4"/>
+      <path d="M76 75h28M90 61v28" stroke="#7C6CF2" stroke-width="4" stroke-linecap="round"/>
+      <text x="90" y="133" text-anchor="middle" fill="#DCE3ED" font-size="20" font-weight="650">AI taxonomy</text>
+    </g>
+
+    <g transform="translate(450)">
+      <rect width="180" height="150" rx="18" fill="#121A28" stroke="#334057"/>
+      <text x="18" y="31" fill="#DCE3ED" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700">03 · REVIEW</text>
+      <rect x="66" y="50" width="48" height="57" rx="6" fill="none" stroke="#DCE3ED" stroke-width="3"/>
+      <path d="M76 66l5 5 9-10M76 84l5 5 9-10M97 68h8M97 86h8" fill="none" stroke="#65C787" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="90" y="133" text-anchor="middle" fill="#DCE3ED" font-size="20" font-weight="650">Local plan</text>
+    </g>
+
+    <g transform="translate(675)">
+      <rect width="180" height="150" rx="18" fill="#121A28" stroke="#334057"/>
+      <text x="18" y="31" fill="#65C787" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700">04 · PREVIEW</text>
+      <path d="M56 76c18-24 50-24 68 0-18 24-50 24-68 0z" fill="none" stroke="#65C787" stroke-width="4"/>
+      <circle cx="90" cy="76" r="10" fill="#65C787"/>
+      <text x="90" y="133" text-anchor="middle" fill="#DCE3ED" font-size="20" font-weight="650">Dry run</text>
+    </g>
+
+    <g transform="translate(900)">
+      <rect width="180" height="150" rx="18" fill="#171A25" stroke="#F6B84A"/>
+      <text x="18" y="31" fill="#F6B84A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700">05 · APPLY</text>
+      <path d="M62 51h56v54H62zM68 45h44v12H68z" fill="none" stroke="#F6B84A" stroke-width="3"/>
+      <path d="M74 75l10 10 22-23" fill="none" stroke="#F6B84A" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="90" y="133" text-anchor="middle" fill="#F4F7FB" font-size="20" font-weight="700">Write Lists</text>
+    </g>
+  </g>
+
+  <g transform="translate(60 318)">
+    <rect width="1080" height="42" rx="21" fill="#121A28" stroke="#2D394D"/>
+    <circle cx="24" cy="21" r="6" fill="#65C787"/>
+    <text x="44" y="28" fill="#DCE3ED" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">pnpm apply</text>
+    <text x="166" y="28" fill="#8290A7" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="18">never writes to GitHub</text>
+    <path d="M442 12v18" stroke="#3A4659"/>
+    <circle cx="478" cy="21" r="6" fill="#F6B84A"/>
+    <text x="498" y="28" fill="#F4F7FB" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">pnpm apply --yes</text>
+    <text x="696" y="28" fill="#8290A7" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="18">is the only real-write path</text>
+  </g>
+</svg>

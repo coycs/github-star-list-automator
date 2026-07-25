@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="430" viewBox="0 0 1200 430" role="img" aria-labelledby="title desc">
+  <title id="title">StarForge two-stage AI taxonomy</title>
+  <desc id="desc">A representative sample first defines stable categories, then every starred repository is assigned in independent batches using short ids before results are merged and validated locally</desc>
+  <defs>
+    <marker id="taxonomy-arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0 0l10 5-10 5z" fill="#7C6CF2"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="430" rx="24" fill="#0B101B"/>
+  <text x="60" y="62" fill="#F4F7FB" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="36" font-weight="750">Two stages keep classification bounded and reviewable</text>
+  <text x="60" y="94" fill="#8290A7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">SAMPLE → DEFINE · BATCH → ASSIGN · LOCAL → MERGE + VALIDATE</text>
+
+  <g transform="translate(60 132)">
+    <g>
+      <rect width="300" height="214" rx="20" fill="#121A28" stroke="#4B4670"/>
+      <text x="24" y="36" fill="#A99FF6" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700">STAGE 1 · DEFINE</text>
+      <text x="24" y="76" fill="#F4F7FB" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="25" font-weight="700">Representative sample</text>
+      <g transform="translate(24 108)">
+        <rect width="50" height="46" rx="9" fill="#1B2638"/>
+        <path d="M25 8l5 10 11 2-8 8 2 11-10-5-10 5 2-11-8-8 11-2z" fill="#F6B84A"/>
+        <rect x="62" width="50" height="46" rx="9" fill="#1B2638"/>
+        <path d="M87 8l5 10 11 2-8 8 2 11-10-5-10 5 2-11-8-8 11-2z" fill="#F6B84A"/>
+        <rect x="124" width="50" height="46" rx="9" fill="#1B2638"/>
+        <path d="M149 8l5 10 11 2-8 8 2 11-10-5-10 5 2-11-8-8 11-2z" fill="#F6B84A"/>
+      </g>
+      <text x="24" y="193" fill="#B8C2D3" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="19">AI creates stable List definitions</text>
+    </g>
+
+    <path d="M320 107h50" stroke="#7C6CF2" stroke-width="3" marker-end="url(#taxonomy-arrow)"/>
+
+    <g transform="translate(390)">
+      <rect width="300" height="214" rx="20" fill="#121A28" stroke="#4B4670"/>
+      <text x="24" y="36" fill="#A99FF6" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700">STAGE 2 · ASSIGN</text>
+      <text x="24" y="76" fill="#F4F7FB" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="25" font-weight="700">Independent batches</text>
+      <g transform="translate(24 96)" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">
+        <rect width="252" height="30" rx="8" fill="#1B2638"/>
+        <text x="12" y="21" fill="#DCE3ED">r004</text><text x="84" y="21" fill="#8290A7">→</text><text x="113" y="21" fill="#F6B84A">AI / LLM</text>
+        <rect y="38" width="252" height="30" rx="8" fill="#1B2638"/>
+        <text x="12" y="59" fill="#DCE3ED">r019</text><text x="84" y="59" fill="#8290A7">→</text><text x="113" y="59" fill="#65C787">Dev Tools</text>
+      </g>
+      <text x="24" y="193" fill="#B8C2D3" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="19">Return only id + listName</text>
+    </g>
+
+    <path d="M710 107h50" stroke="#7C6CF2" stroke-width="3" marker-end="url(#taxonomy-arrow)"/>
+
+    <g transform="translate(780)">
+      <rect width="300" height="214" rx="20" fill="#141A24" stroke="#F6B84A"/>
+      <text x="24" y="36" fill="#F6B84A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700">LOCAL · MERGE</text>
+      <text x="24" y="76" fill="#F4F7FB" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="25" font-weight="700">Complete taxonomy</text>
+      <path d="M28 101h56v66H28zM96 101h56v66H96zM164 101h56v66h-56z" fill="#1B2638" stroke="#3A4659"/>
+      <path d="M44 120h24M44 135h18M112 120h24M112 135h18M180 120h24M180 135h18" stroke="#8290A7" stroke-width="5" stroke-linecap="round"/>
+      <path d="M239 124l13 13 27-30" fill="none" stroke="#65C787" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="24" y="193" fill="#B8C2D3" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="19">Restore · dedupe · validate</text>
+    </g>
+  </g>
+
+  <g transform="translate(60 370)">
+    <text x="0" y="22" fill="#8290A7" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="18">Category count</text>
+    <text x="139" y="22" fill="#DCE3ED" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">AI_CATEGORY_COUNT_LIMIT</text>
+    <circle cx="447" cy="15" r="3" fill="#56647A"/>
+    <text x="468" y="22" fill="#8290A7" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="18">Fallback</text>
+    <text x="548" y="22" fill="#DCE3ED" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">Review</text>
+    <circle cx="659" cy="15" r="3" fill="#56647A"/>
+    <text x="680" y="22" fill="#8290A7" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="18">Output</text>
+    <text x="751" y="22" fill="#DCE3ED" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">data/taxonomy.ai.json</text>
+  </g>
+</svg>
